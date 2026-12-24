@@ -1,4 +1,4 @@
-const CACHE = 'flappy-bird-v12';
+const CACHE = 'flappy-bird-v13';
 const ASSETS = ['./', 'index.html', 'icon.png', 'apple-touch-icon.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

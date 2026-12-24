@@ -2,12 +2,20 @@
   "name": "Flappy Bird",
   "short_name": "Flappy Bird",
   "start_url": ".",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#4ec0ca",
-  "theme_color": "#4ec0ca",
+  "background_color": "#ded895",
+  "theme_color": "#ded895",
   "icons": [
-    { "src": "icon.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
   ]
 }
