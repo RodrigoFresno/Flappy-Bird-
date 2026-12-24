@@ -189,7 +189,9 @@ var ranking=lsGet('fb_ranking',[]);
 var state='splash'; /* splash title ready play dead panel ranking options */
 var splashImg=new Image(),splashT0=0;
 splashImg.src='data:image/png;base64,'+SPLASH_B64;
-var paused=false,pendingMode='normal';
+var paused=false,pendingMode='normal',pendingSpecial=false,runSpecial=false;
+function specialBird(){return settings.color==='especial';}
+function immune(){return powerT>0||runSpecial;}
 var bird={x:80,y:246,vy:0,grav:1,rot:0,rotV:0,rotA:0.4,color:0,frame:1,animT:0,idleA:0,dead:false};
 var pipes=[],bullets=[],bulletTimer=240,lastKind='',forceKind=null,score=0,groundX=0,flash=0,shake=0,time=0,lastChomp=0;
 var starBlock=null,nextStarAt=25,powerT=0,sufferT=0,birdOverlap=false; /* estrela: bloco ? aos 25 e a cada +25; imunidade 20s */
@@ -200,7 +202,7 @@ function pipeSpeed(){return (score>=50?2.15:2)*(1-0.18*easeK());}
 var bgMode='day',pipeMode='verde',panelT=0,countShown=0,newBest=false,medalIdx=-1,blinkFx=[],blinkTimer=0,deadTimer=0,nameAsked=false,pendingScore=0;
 var buttons=[];
 function rollAppearance(){
-  bird.color=(settings.color==='aleat')?Math.floor(Math.random()*3):settings.color;
+  bird.color=(settings.color==='aleat')?Math.floor(Math.random()*3):(settings.color==='especial'?0:settings.color);
   if(settings.bg==='day')bgMode='day';
   else if(settings.bg==='night')bgMode='night';
   else if(settings.bg==='auto'){var h=new Date().getHours();bgMode=(h>=6&&h<18)?'day':'night';}
@@ -260,7 +262,7 @@ function plantEmergence(pl){
 }
 function toReady(){
   rollAppearance();resetBird(80,246+extra*0.55);newBest=false;nameAsked=false;
-  runMode=settings.mode||'normal';
+  runMode=settings.mode||'normal';runSpecial=specialBird();sufferT=0;birdOverlap=false;
   /* ESPECIAL (teste/developer): ja comeca no 50, com todas as fases ativas */
   score=(runMode==='especial')?50:0;
   bullets=[];bulletTimer=(runMode==='especial')?130:240;lastKind='';
@@ -282,20 +284,20 @@ function flap(){
 }
 function die(hitGround){
   if(state!=='play')return;
-  if(powerT>0&&!hitGround)return; /* imune a cano/plantinha/balinha; chao continua matando */
+  if(immune()&&!hitGround)return; /* estrela ou passarinho especial: imune a cano/plantinha/balinha; chao continua matando */
   state='dead';bird.dead=true;flash=1;shake=4;deadTimer=0;sfx('hit');
   if(!hitGround)setTimeout(function(){sfx('die');},260);
 }
 function finishDeath(){
   state='panel';panelT=0;countShown=0;blinkFx=[];blinkTimer=0;
-  newBest=(runMode==='normal'&&score>best);if(newBest){best=score;lsSet('fb_best',best);}
+  newBest=(runMode==='normal'&&!runSpecial&&score>best); /* BEST so com passarinho normal */if(newBest){best=score;lsSet('fb_best',best);}
   medalIdx=score>=40?0:score>=30?1:score>=20?2:score>=10?3:-1;
   sfx('swoosh');
 }
 function qualifies(){return score>0&&(ranking.length<10||score>ranking[ranking.length-1].score);}
 function maybeAskName(){
-  if(nameAsked||state!=='panel'||!qualifies())return;nameAsked=true;pendingScore=score;pendingMode=runMode;
-  document.getElementById('nameScore').textContent='PONTOS: '+score+(runMode==='facil'?' (FACIL)':runMode==='especial'?' (ESPECIAL)':'');
+  if(nameAsked||state!=='panel'||!qualifies())return;nameAsked=true;pendingScore=score;pendingMode=runMode;pendingSpecial=runSpecial;
+  document.getElementById('nameScore').textContent='PONTOS: '+score+(runMode==='facil'?' (FACIL)':runMode==='especial'?' (ESPECIAL)':'')+(runSpecial?' (ESTRELA)':'');
   document.getElementById('nameBox').style.display='flex';
   var inp=document.getElementById('nameInput');inp.value=lsGet('fb_lastname','');
   setTimeout(function(){inp.focus();},60);
@@ -303,7 +305,7 @@ function maybeAskName(){
 document.getElementById('nameOk').addEventListener('click',function(){
   var name=(document.getElementById('nameInput').value||'').trim().toUpperCase().slice(0,10)||'SEM NOME';
   lsSet('fb_lastname',name);
-  if(pendingScore>0){var entry={name:name,score:pendingScore};if(pendingMode!=='normal')entry.mode=pendingMode;ranking.push(entry);}
+  if(pendingScore>0){var entry={name:name,score:pendingScore};if(pendingMode!=='normal')entry.mode=pendingMode;if(pendingSpecial)entry.star=true;ranking.push(entry);}
   ranking.sort(function(a,b){return b.score-a.score;});
   ranking=ranking.slice(0,10);lsSet('fb_ranking',ranking);
   document.getElementById('nameBox').style.display='none';sfx('swoosh');
@@ -315,10 +317,10 @@ function starCy(){
   if(!starBlock)return 0;
   var st=starBlock.t/60,by=starBlock.cy+8;
   if(starBlock.state==='emerge'){
-    var pr=Math.min(1,Math.max(0,(st-0.9)/1.0));
-    return (by+16)-pr*38; /* sobe de dentro do bloco ate o meinho do vao */
+    var pr=Math.min(1,Math.max(0,(st-0.25)/0.55));
+    return (by+16)-pr*38; /* sobe rapido de dentro do bloco ate o meinho do vao */
   }
-  return starBlock.cy-14+Math.sin((st-1.9)*4.0)*4; /* flutuando no meio, piscando sozinha */
+  return starBlock.cy-14+Math.sin((st-0.8)*4.0)*4; /* flutuando no meio, piscando sozinha */
 }
 /* ---------- update (constantes por frame de 60fps do original, escaladas por dt) ---------- */
 function update(dt){
@@ -328,7 +330,7 @@ function update(dt){
   /* asa: padrão 0,1,2,1 — rápido voando, lento parado (original) */
   var period=(state==='play'||state==='dead')?3:7;
   /* imune atravessando cano/plantinha/balinha: asa em sprint, voo intacto, zero resposta de colisao */
-  if(state==='play'&&powerT>0){
+  if(state==='play'&&powerT>0&&!runSpecial){
     var overlap=false;
     for(var oi=0;oi<pipes.length&&!overlap;oi++)for(var oc=0;oc<pipes[oi].cols.length;oc++){
       var ox=pipes[oi].x+pipes[oi].cols[oc].dx;
@@ -385,26 +387,28 @@ function update(dt){
       /* estrelinha: bloco ? no vao de um cano a frente, aos 25 e a cada +25 */
       if(powerT>0)powerT=Math.max(0,powerT-dt);
       if(!starBlock&&score>=nextStarAt){
-        var cand=null;
+        /* bloco bem a frente (x>=300): a estrela sai e flutua no vao muito antes
+           de o passarinho chegar nela na velocidade normal — nao da p/ perder */
+        var cand=null,candX=1e9;
         for(var si=0;si<pipes.length;si++){
-          var sp=pipes[si];
-          if(sp.x>140&&(!cand||sp.x<cand.x))cand=sp;
+          var sp=pipes[si],lc=sp.cols[sp.cols.length-1],bx0=sp.x+lc.dx+10;
+          if(bx0>=300&&bx0<candX){cand=sp;candX=bx0;}
         }
         if(cand){
           var lastCol=cand.cols[cand.cols.length-1];
-          starBlock={x:cand.x+lastCol.dx+10,cy:lastCol.gap-cand.gapH/2,t:0,state:'wait'};
+          starBlock={x:candX,cy:lastCol.gap-cand.gapH/2,t:0,state:'wait'};
           nextStarAt+=25;
         }
       }
       if(starBlock){
         starBlock.x-=spd*dt;starBlock.t+=dt;
         var st=starBlock.t/60;
-        if(starBlock.state==='wait'&&st>=0.9)starBlock.state='emerge';
-        else if(starBlock.state==='emerge'&&st>=1.9)starBlock.state='float';
-        if(starBlock.state==='float'||(starBlock.state==='emerge'&&st>=1.6)){
+        if(starBlock.state==='wait'&&st>=0.25)starBlock.state='emerge';
+        else if(starBlock.state==='emerge'&&st>=0.8)starBlock.state='float';
+        if(starBlock.state==='float'||(starBlock.state==='emerge'&&st>=0.5)){
           var scy=starCy();
-          if(bird.x+26>starBlock.x&&bird.x-6<starBlock.x+32&&
-             bird.y+26>scy-16&&bird.y-6<scy+16){
+          if(bird.x+34>starBlock.x-8&&bird.x-14<starBlock.x+40&&
+             bird.y+34>scy-30&&bird.y-14<scy+30){
             powerT=1200; /* 20 segundos imune */
             sfx('powerup');
             starBlock.state='used';
@@ -416,7 +420,7 @@ function update(dt){
     /* sofrimento engracado: imune batendo em cano/plantinha/balinha sofre (squash/balanco
        no desenho, asa em sprint) mas nao acontece nada: sem morte, sem som, sem perder controle */
     birdOverlap=false;
-    if(state==='play'&&powerT>0){
+    if(state==='play'&&powerT>0&&!runSpecial){ /* passarinho especial: sem sprite de batida, ele so vai */
       for(var oi2=0;oi2<pipes.length&&!birdOverlap;oi2++){
         var op=pipes[oi2];
         for(var oc2=0;oc2<op.cols.length;oc2++){
@@ -512,8 +516,11 @@ function drawPanel9(x,y,w,h){
   ctx.stroke();
 }
 function text(str,x,y,size,color,align){
+  /* tipografia limpa: sem palavra duplicada/fantasma. Sombra pixel minima
+     (1px, baixa opacidade) so nos titulos grandes; rotulos pequenos sem sombra */
   ctx.font=size+"px 'PressStart',monospace";ctx.textAlign=align||'center';ctx.textBaseline='middle';
-  ctx.fillStyle='rgba(84,56,71,0.9)';ctx.fillText(str,x+2,y+2);
+  x=Math.round(x);y=Math.round(y);
+  if(size>=14){ctx.fillStyle='rgba(84,56,71,0.35)';ctx.fillText(str,x+1,y+1);}
   ctx.fillStyle=color;ctx.fillText(str,x,y);
 }
 function addButton(id,sprite,x,y,w,h,action){
@@ -522,14 +529,17 @@ function addButton(id,sprite,x,y,w,h,action){
 }
 function drawBird(cx,cy,rot){
   var name='bird'+bird.color+'_'+(bird.wing||1);
-  if(powerT>0&&state==='play'){
+  if(specialBird()){
+    /* passarinho especial escolhido no menu: piscando rapido sempre, sem glow */
+    name='flash0_'+(bird.wing||1)+'_'+(Math.floor(time/3)%8);
+  }else if(powerT>0&&state==='play'){
     var warn=powerT<=120; /* ultimos 2s: pisca de volta ao normal */
     if(!warn||Math.floor(time/6)%2===0)
       name='flash'+bird.color+'_'+(bird.wing||1)+'_'+(Math.floor(time/3)%8);
   }
   if(!sprites[name]){window.__badBird=name;name='bird0_1';}
   ctx.save();ctx.translate(cx,cy);ctx.rotate((rot||0)*Math.PI/180);
-  if(sufferT>0&&state==='play'){
+  if(sufferT>0&&state==='play'&&!runSpecial){
     var sp2=1-sufferT/18; /* 0..1: achata e balanca, depois volta ao normal */
     ctx.rotate(Math.sin(sufferT*1.1)*12*(sufferT/18)*Math.PI/180);
     ctx.scale(1-0.24*Math.sin(Math.PI*Math.min(1,sp2*1.6)),1+0.18*Math.sin(Math.PI*Math.min(1,sp2*1.6)));
@@ -580,22 +590,26 @@ function draw(){
       }
     }
     function drawPipeCol(px,gap,gapH,ang){
-      var capTopY=gap-gapH-24,ty,by;
+      /* corpo sem emenda/corte: o sprite do corpo e uniforme na vertical
+         (gradiente so na horizontal), entao estica 1 fileira do meio do corpo
+         pela altura toda. Repetir o tile de 296 incluia a linha escura de
+         transicao (y=24/295) e criava um corte horizontal nos canos altos. */
+      var capTopY=gap-gapH-24;
       if(ang){
         ctx.save();ctx.translate(px+26,gap-gapH);ctx.rotate(ang);
-        for(ty=-24-296;ty>-H-296;ty-=296)ctx.drawImage(downS,0,0,52,296,-26,ty,52,296);
+        ctx.drawImage(downS,0,100,52,1,-26,-H-80,52,H+56);
         ctx.drawImage(downS,0,296,52,24,-26,-24,52,24);
         ctx.restore();
         ctx.save();ctx.translate(px+26,gap);ctx.rotate(ang);
         ctx.drawImage(upS,0,0,52,24,-26,0,52,24);
-        for(by=24;by<H;by+=296)ctx.drawImage(upS,0,24,52,296,-26,by,52,296);
+        ctx.drawImage(upS,0,100,52,1,-26,24,52,H+80);
         ctx.restore();
         return;
       }
-      for(ty=capTopY-296;ty>-296;ty-=296)ctx.drawImage(downS,0,0,52,296,px,ty,52,296);
+      ctx.drawImage(downS,0,100,52,1,px,-80,52,capTopY+80);
       ctx.drawImage(downS,0,296,52,24,px,capTopY,52,24);
       ctx.drawImage(upS,0,0,52,24,px,gap,52,24);
-      for(by=gap+24;by<H;by+=296)ctx.drawImage(upS,0,24,52,296,px,by,52,296);
+      ctx.drawImage(upS,0,100,52,1,px,gap+24,52,H-gap);
     }
     for(var i=0;i<pipes.length;i++){
       var q2=pipes[i];
@@ -620,8 +634,8 @@ function draw(){
         if(simg)ctx.drawImage(simg,bx+1,Math.round(scy2)-16,30,32);
         ctx.restore();
       }
-      var bounce=(starBlock.state==='emerge'&&st2<1.15)?
-        -6*Math.sin((st2-0.9)/0.25*Math.PI):0;
+      var bounce=(starBlock.state==='emerge'&&st2<0.5)?
+        -6*Math.sin((st2-0.25)/0.25*Math.PI):0;
       if(starBlock.state==='wait'){
         if(!sprites.qblockBright)sprites.qblockBright=tinted(sprites.qblock,'rgba(255,255,200,0.28)');
         ctx.drawImage(Math.floor(st2*3)%2?sprites.qblockBright:sprites.qblock,bx,by2,32,32);
@@ -647,7 +661,7 @@ function draw(){
     drawBird(bird.x+10,bird.y+10,bird.rot);
     if(state==='play'){
       drawBigScore(score,W/2,64+extra*0.22);
-      addButton('pause',paused?'button_resume':'button_pause',8,8,26,28,function(){paused=!paused;sfx('swoosh');});
+      addButton('pause',paused?'button_resume':'button_pause',10,36,26,28,function(){paused=!paused;sfx('swoosh');});
       if(paused)text('PAUSADO',W/2,H/2-40,16,'#ffffff');
     }
     if(state==='panel'){
@@ -680,6 +694,7 @@ function draw(){
       if(r<3)ctx.drawImage(sprites['medals_'+(r===0?1:r===1?2:3)],34,yy-13,26,26);
       text((r+1)+'.',r<3?86:52,yy,11,'#543847','left');
       if(e){text(e.name.slice(0,10),112,yy,11,'#543847','left');
+        if(e.star&&sprites.star)ctx.drawImage(sprites.star,W-96,yy-9,17,18);
         if(e.mode)text(e.mode==='facil'?'F':'E',W-76,yy,9,e.mode==='facil'?'#2a9d2a':'#a03ac8','right');
         text(String(e.score),W-40,yy,11,'#e86101','right');}
       else text('---',112,yy,11,'#b8a888','left');
@@ -689,24 +704,28 @@ function draw(){
     var oh=Math.min(H-36,600),oy=(H-oh)/2,u=oh/600;
     drawPanel9(8,oy,W-16,oh);
     text('MENU',W/2,oy+26*u,16,'#e86101');
-    function optRow(label,items,cy,drawIcon,isSel,onPick){
+    function optRow(label,items,cy,drawIcon,isSel,onPick,spacing,labelSize){spacing=spacing||68;labelSize=labelSize||7;
       text(label,W/2,cy-40*u,11,'#543847');
       for(var i=0;i<items.length;i++){
-        var ix=W/2-(items.length-1)*34+i*68,sel=isSel(items[i][1]);
+        var ix=W/2-(items.length-1)*spacing/2+i*spacing,sel=isSel(items[i][1]);
         if(sel){var esp=items[i][1]==='especial';
-          ctx.fillStyle=esp?'rgba(90,200,90,0.38)':'rgba(248,149,1,0.35)';ctx.fillRect(ix-30,cy-30*u,60,74*u);
-          ctx.strokeStyle=esp?'#2a9d2a':'#e86101';ctx.lineWidth=3;ctx.strokeRect(ix-30,cy-30*u,60,74*u);}
+          ctx.fillStyle=esp?'rgba(90,200,90,0.38)':'rgba(248,149,1,0.35)';ctx.fillRect(ix-(spacing/2-2),cy-30*u,spacing-4,74*u);
+          ctx.strokeStyle=esp?'#2a9d2a':'#e86101';ctx.lineWidth=3;ctx.strokeRect(ix-(spacing/2-2),cy-30*u,spacing-4,74*u);}
         drawIcon(items[i][1],ix,cy);
-        text(items[i][0],ix,cy+36*u,6,'#543847');
-        (function(v,x,y){buttons.push({id:label,x:x-32,y:y-34*u,w:64,h:84*u,action:function(){
+        text(items[i][0],ix,cy+36*u,labelSize,'#543847');
+        (function(v,x,y){buttons.push({id:label,x:x-spacing/2,y:y-34*u,w:spacing,h:84*u,action:function(){
           onPick(v);lsSet('fb_settings',settings);rollAppearance();sfx('swoosh');}});})(items[i][1],ix,cy);
       }
     }
-    optRow('COR DO PASSARO',[['AMARELO',0],['AZUL',1],['VERMELHO',2],['ALEAT.','aleat']],oy+96*u,
+    optRow('COR DO PASSARO',[['AMARELO',0],['AZUL',1],['VERMELHO',2],['ALEAT.','aleat'],['ESPECIAL','especial']],oy+96*u,
       function(v,x,y){if(v==='aleat')text('?',x,y,20,'#543847');
-        else ctx.drawImage(sprites['bird'+v+'_1'],x-24,y-24);},
+        else if(v==='especial'){
+          ctx.drawImage(sprites['flash0_1_'+(Math.floor(time/3)%8)],x-20,y-20,40,40);
+          if(sprites.star)ctx.drawImage(sprites.star,x+8,y-26,18,19);
+        }
+        else ctx.drawImage(sprites['bird'+v+'_1'],x-20,y-20,40,40);},
       function(v){return settings.color===v;},
-      function(v){settings.color=v;});
+      function(v){settings.color=v;},52,6);
     optRow('FUNDO',[['DIA','day'],['NOITE','night'],['AUTO','auto'],['ALEAT.','aleat']],oy+206*u,
       function(v,x,y){
         if(v==='day')ctx.drawImage(sprites.bg_day,0,180,288,200,x-24,y-24,48,48);
@@ -795,7 +814,7 @@ window.__fb={get state(){return state;},get score(){return score;},get bird(){re
   tap:tap,toReady:toReady,toTitle:toTitle,
   setScore:function(n){score=n;},die:die,finishDeath:finishDeath,
   settings:function(){return settings;},get H(){return H;},get groundY(){return groundY;},get bgMode(){return bgMode;},get pipeMode(){return pipeMode;},randomGap:randomGap,
-  get bullets(){return bullets;},forceKind:function(k){forceKind=k;},get runMode(){return runMode;},easeK:easeK,pipeSpeed:pipeSpeed,get starBlock(){return starBlock;},get sufferT(){return sufferT;},get birdOverlap(){return birdOverlap;},get powerT(){return powerT;},get nextStarAt(){return nextStarAt;},setPower:function(sec){powerT=sec*60;},
+  get bullets(){return bullets;},forceKind:function(k){forceKind=k;},get runMode(){return runMode;},get runSpecial(){return runSpecial;},get immune(){return immune();},get paused(){return paused;},get buttons(){return buttons;},easeK:easeK,pipeSpeed:pipeSpeed,get starBlock(){return starBlock;},get sufferT(){return sufferT;},get birdOverlap(){return birdOverlap;},get powerT(){return powerT;},get nextStarAt(){return nextStarAt;},setPower:function(sec){powerT=sec*60;},
   spawnBullet:function(y){bullets.push({x:296,y:y||200});},
   get soundsLoaded(){return Object.keys(buffers);} };
 </script>
