@@ -760,12 +760,12 @@ function draw(){
       text((mp.name||'VOCE').slice(0,10)+'  X  '+(mp.oppName||'...').slice(0,10),W/2,250,10,'#ffffff');
     }
     if(state==='mpdead'&&!mp.oppDead){
-      drawPanel9(34,84,W-68,112);
-      text('VOCE MORREU',W/2,112,14,'#c0392b');
-      text('ESPERANDO '+(mp.oppName||'AMIGO').slice(0,10)+'...',W/2,140,10,'#543847');
-      text((mp.oppName||'AMIGO').slice(0,10)+': '+mp.oppScore+' PONTOS',W/2,164,9,'#2a7a2a');
-      text('VOCE: '+score+' PONTOS',W/2,184,9,'#543847');
-      mpButton((W-150)/2,206,150,36,'SAIR DA SALA',function(){sfx('swoosh');mpLeave(true);},'#9ee37d','#543847',10);
+      drawPanel9(34,102,W-68,112);
+      text('VOCE MORREU',W/2,130,14,'#c0392b');
+      text('ESPERANDO '+(mp.oppName||'AMIGO').slice(0,10)+'...',W/2,158,10,'#543847');
+      text((mp.oppName||'AMIGO').slice(0,10)+': '+mp.oppScore+' PONTOS',W/2,182,9,'#2a7a2a');
+      text('VOCE: '+score+' PONTOS',W/2,202,9,'#543847');
+      mpButton((W-150)/2,224,150,36,'SAIR DA SALA',function(){sfx('swoosh');mpLeave(true);},'#9ee37d','#543847',10);
     }
     if(state==='play'&&mp.oppDead)text((mp.oppName||'AMIGO').slice(0,10)+' MORREU! CONTINUA!',W/2,120,9,'#ffffff');
     if(state==='mpresult')drawMpResult();
@@ -1034,13 +1034,14 @@ function drawMpWait(){
   mpButton((W-140)/2,470,140,32,'SAIR DA SALA',function(){sfx('swoosh');mpLeave(true);},'#9ee37d','#543847',10);
 }
 function drawMpScoreboard(){
-  drawPanel9(8,8,W-16,40);
-  text((mp.name||'VOCE').slice(0,8),16,22,9,'#543847','left');
-  text(String(score),W/2-26,22,13,'#e86101','right');
-  text('X',W/2,22,10,'#543847');
-  text(String(mp.oppScore),W/2+26,22,13,mp.oppDead?'#b8a888':'#2a7a2a','left');
-  text((mp.oppName||'...').slice(0,8),W-16,22,9,mp.oppDead?'#b8a888':'#543847','right');
-  text('VITORIAS '+mp.wins+' - '+mp.oppWins,W/2,39,6,'#8a7a5a');
+  /* placar abaixo do blur do topo (status/Dynamic Island): y=54, nao y=8 */
+  drawPanel9(8,54,W-16,40);
+  text((mp.name||'VOCE').slice(0,8),16,68,9,'#543847','left');
+  text(String(score),W/2-26,68,13,'#e86101','right');
+  text('X',W/2,68,10,'#543847');
+  text(String(mp.oppScore),W/2+26,68,13,mp.oppDead?'#b8a888':'#2a7a2a','left');
+  text((mp.oppName||'...').slice(0,8),W-16,68,9,mp.oppDead?'#b8a888':'#543847','right');
+  text('VITORIAS '+mp.wins+' - '+mp.oppWins,W/2,85,6,'#8a7a5a');
 }
 function drawMpResult(){
   drawPanel9(24,110,W-48,392);
@@ -1594,7 +1595,7 @@ function mpOnData(d){
   if(d.t==='rematch'){mp.oppRematch=true;mp.roundOver=true;mpMaybeRematch();return;}
 }
 function mpShareLink(){
-  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=10';
+  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=11';
   function done(){mp.msg='LINK COPIADO! MANDA PRO SEU AMIGO.';}
   if(navigator.share){navigator.share({title:'Flappy Bird Multiplayer',text:'Entra na minha sala: '+mp.code,url:url}).then(done).catch(function(){});}
   else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){mp.msg='CODIGO DA SALA: '+mp.code;});}
