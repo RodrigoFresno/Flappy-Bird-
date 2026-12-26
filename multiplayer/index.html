@@ -236,7 +236,8 @@ function gameRandom(){return (mp.active&&mp.rng)?mp.rng():Math.random();}
 /* FACIL: ajuda total ate 100 pontos, voltando ao normal aos poucos de 100 a 140 */
 function easeFor(sc){if(runMode!=='facil')return 0;if(sc<=100)return 1;if(sc>=140)return 0;return (140-sc)/40;}
 function easeK(){return easeFor(mp.active?mp.worldScore:score);}
-function pipeSpeed(){var sc=mp.active?mp.worldScore:score;return (sc>=50?2.15:2)*(1-0.18*easeK());}
+function phaseScore(){return score+(runMode==='especial'?50:0);}
+function pipeSpeed(){var sc=mp.active?mp.worldScore:phaseScore();return (sc>=50?2.15:2)*(1-0.18*easeK());}
 var nextPipeIdx=0;
 var bgMode='day',pipeMode='verde',panelT=0,countShown=0,newBest=false,medalIdx=-1,blinkFx=[],blinkTimer=0,deadTimer=0,nameAsked=false,pendingScore=0;
 var buttons=[];
@@ -274,7 +275,7 @@ function randomGap(prev,easeOverride){
 function makePipe(x,prevGap,idx){
   if(idx===undefined)idx=nextPipeIdx;nextPipeIdx=Math.max(nextPipeIdx,idx+1);
   /* multiplayer: fase do cano pelo indice no percurso (igual p/ os dois), nao pelo placar local */
-  var eff=mp.active?(mp.startScore+idx):score;
+  var eff=mp.active?(mp.startScore+idx):phaseScore();
   var ease=mp.active?easeFor(eff):easeK();
   var kind='normal',r=gameRandom(),f=1-0.45*ease; /* FACIL: especiais menos frequentes */
   if(forceKind){kind=forceKind;forceKind=null;}
@@ -284,12 +285,12 @@ function makePipe(x,prevGap,idx){
   if((kind==='stair'||kind==='tilt')&&kind===lastKind)kind='normal';
   lastKind=kind;
   var gap=randomGap(prevGap,ease),bonus=Math.round(28*ease),p={x:x,gap:gap,scored:false,kind:kind,gapH:96+bonus,w:52,angle:-0.42*(1-0.29*ease),idx:idx,ease:ease,
-    cols:[{dx:0,gap:gap}],plant:null};
+    cols:[{dx:0,gap:gap,scored:false}],plant:null};
   if(kind==='stair'){
     var dir=gameRandom()<0.5?-1:1,lo=152,hi=Math.max(lo+40,groundY-56);
     if(gap+dir*60<lo||gap+dir*60>hi)dir=-dir;
     p.gapH=124+bonus;p.w=176;var step=Math.round(30*(1-0.27*ease));
-    p.cols=[{dx:0,gap:gap},{dx:62,gap:gap+dir*step},{dx:124,gap:gap+dir*step*2}];
+    p.cols=[{dx:0,gap:gap,scored:false},{dx:62,gap:gap+dir*step,scored:false},{dx:124,gap:gap+dir*step*2,scored:false}];
   }else if(kind==='tilt'){p.gapH=120+bonus;}
   else if(kind==='plant'){
     p.gapH=118+bonus;
@@ -308,10 +309,10 @@ function toReady(){
   mp.active=false;nextPipeIdx=0;
   rollAppearance();resetBird(80,246+extra*0.55);newBest=false;nameAsked=false;
   runMode=settings.mode||'normal';runSpecial=specialBird();sufferT=0;birdOverlap=false;
-  /* ESPECIAL (teste/developer): ja comeca no 50, com todas as fases ativas */
-  score=(runMode==='especial')?50:0;
+  /* ESPECIAL: placar normal do 0 (primeiro cano = 1 ponto), fases todas ativas */
+  score=0;
   bullets=[];bulletTimer=(runMode==='especial')?130:240;lastKind='';
-  powerT=0;starBlock=null;nextStarAt=(runMode==='especial')?50:25;
+  powerT=0;starBlock=null;nextStarAt=25;
   var p1,p2,p3;
   if(runMode==='especial'){
     forceKind='stair';p1=makePipe(393);
@@ -421,8 +422,11 @@ function update(dt){
       var spd=pipeSpeed();
       groundX-=spd*dt;if(groundX<=-24)groundX+=24;
       for(var i=0;i<pipes.length;i++){
-        var p=pipes[i],prev=p.x+p.w/2;p.x-=spd*dt;
-        if(!p.scored&&prev>80&&p.x+p.w/2<=80){p.scored=true;if(mp.active)mp.worldScore++;if(state==='play'){score++;sfx('point');if(mp.active)mpSendSync();}}
+        var p=pipes[i],prevX=p.x;p.x-=spd*dt;var _scoredNow=false;
+        /* cada coluna de cano vale 1 ponto (escadinha de 3 = 3 pontos) */
+        for(var ci=0;ci<p.cols.length;ci++){var col=p.cols[ci];
+          if(!col.scored&&prevX+col.dx+26>80&&p.x+col.dx+26<=80){col.scored=true;if(mp.active)mp.worldScore++;if(state==='play'){score++;sfx('point');_scoredNow=true;}}}
+        if(_scoredNow&&mp.active)mpSendSync();
         if(p.plant){
           p.plant.t+=dt/60*(1-0.25*(p.ease!==undefined?p.ease:easeK()));p.plant.e=plantEmergence(p.plant,p.ease);
           var ph=p.plant.t%2.9;
@@ -438,7 +442,7 @@ function update(dt){
         }
       }
       /* balinhas (50+): entram pela direita, velocidade justa, sem som inventado */
-      if((mp.active?mp.worldScore:score)>=50){
+      if((mp.active?mp.worldScore:phaseScore())>=50){
         bulletTimer-=dt;
         if(bulletTimer<=0){
           bulletTimer=(210+gameRandom()*110)*(1+0.8*easeK());
@@ -989,7 +993,8 @@ function mpSettingLabel(kind){
    iguais p/ os dois; ninguem escolhe. RNG separado p/ nao gastar o do percurso. */
 function mpDrawSettings(seed){
   var r=mulberry32((seed^0x9E3779B9)>>>0);
-  var mode=['normal','facil','especial'][Math.floor(r()*3)];
+  var _mr=r(); /* casual: NORMAL 55%, FACIL 30%, ESPECIAL 15% (raro) */
+  var mode=_mr<0.55?'normal':(_mr<0.85?'facil':'especial');
   var pipe=r()<0.5?'verde':'vermelho';
   var bg=r()<0.5?'day':'night';
   return {mode:mode,pipe:pipe,bg:bg,bgMode:bg,pipeMode:pipe};
@@ -1047,9 +1052,6 @@ function drawMpScoreboard(){
   text(String(mp.oppScore),W/2+26,22,13,mp.oppDead?'#b8a888':'#2a7a2a','left');
   text((mp.oppName||'...').slice(0,8),W-16,22,9,mp.oppDead?'#b8a888':'#543847','right');
   text('VITORIAS '+mp.wins+' - '+mp.oppWins,W/2,39,6,'#8a7a5a');
-  /* diagnostico de rede (temporario): eventos aplicados/s, buffer, idade do ultimo evento, broker */
-  var _now=Date.now();while(mp.evAppliedAt.length&&_now-mp.evAppliedAt[0]>1000)mp.evAppliedAt.shift();
-  text('NET '+mp.evAppliedAt.length+'ev/s buf'+mp.bufferMs+'ms idade'+(mp.lastEventRxAt?Math.min(9999,_now-mp.lastEventRxAt):-1)+'ms b'+mp.brokerIdx,6,groundY-8,6,'#ffffff','left');
 }
 function drawMpResult(){
   drawPanel9(24,110,W-48,392);
@@ -1113,14 +1115,14 @@ function mpEnsureName(cb){
    e a tela ficava travada. Agora as mensagens JSON minusculas passam por um
    broker MQTT publico (relay), que funciona em qualquer rede. Cliente MQTT
    3.1.1 minimo: CONNECT/SUBSCRIBE/PUBLISH QoS0/PING. Topicos por sala:
-   flappy-mp/v7/CODIGO/h (dono->convidado) e /g (convidado->dono). */
+   flappy-mp/v8/CODIGO/h (dono->convidado) e /g (convidado->dono). */
 var MP_BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/'];
 function mpCodeGen(){
   var abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789',c='';
   for(var i=0;i<6;i++)c+=abc[Math.floor(Math.random()*abc.length)];
   return c;
 }
-function mpTopic(dir){return 'flappy-mp/v7/'+String(mp.code||'').toLowerCase()+'/'+dir;}
+function mpTopic(dir){return 'flappy-mp/v8/'+String(mp.code||'').toLowerCase()+'/'+dir;}
 function mpEncLen(n){var o=[];do{var d=n%128;n=Math.floor(n/128);if(n)d|=0x80;o.push(d);}while(n);return o;}
 function mpEncStr(str){var b=[];for(var i=0;i<str.length;i++)b.push(str.charCodeAt(i)&0xff);return [b.length>>8,b.length&255].concat(b);}
 function mpPkt(type,body){return new Uint8Array([type].concat(mpEncLen(body.length),body));}
@@ -1603,7 +1605,7 @@ function mpOnData(d){
   if(d.t==='rematch'){mp.oppRematch=true;mp.roundOver=true;mpMaybeRematch();return;}
 }
 function mpShareLink(){
-  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=7';
+  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=8';
   function done(){mp.msg='LINK COPIADO! MANDA PRO SEU AMIGO.';}
   if(navigator.share){navigator.share({title:'Flappy Bird Multiplayer',text:'Entra na minha sala: '+mp.code,url:url}).then(done).catch(function(){});}
   else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){mp.msg='CODIGO DA SALA: '+mp.code;});}
@@ -1635,8 +1637,8 @@ function mpStartMatch(seed,matchSettings,mid,goAt){
   bird.color=(mp.birdSetting==='aleat')?Math.floor(Math.random()*3):(mp.birdSetting||0);
   bgMode=mp.settings.bgMode||'day';pipeMode=mp.settings.pipeMode||'verde';
   document.body.style.background='#ded895';
-  mp.startScore=(runMode==='especial')?50:0;
-  score=mp.startScore;mp.worldScore=mp.startScore;mp.oppScore=mp.startScore;
+  mp.startScore=(runMode==='especial')?50:0; /* fase virtual: dificuldade dos 50+ */
+  score=0;mp.worldScore=mp.startScore;mp.oppScore=0; /* placar normal do 0 */
   mpResetRoundFlags();
   mp.oppLastHeard=Date.now();
   if(mp.resultTimer){clearTimeout(mp.resultTimer);mp.resultTimer=null;}
@@ -1644,7 +1646,7 @@ function mpStartMatch(seed,matchSettings,mid,goAt){
   nextPipeIdx=0;lastKind='';forceKind=null;
   resetBird(80,246+extra*0.55);newBest=false;nameAsked=false;sufferT=0;birdOverlap=false;
   bullets=[];bulletTimer=(runMode==='especial')?130:240;
-  powerT=0;starBlock=null;nextStarAt=(runMode==='especial')?50:25;
+  powerT=0;starBlock=null;nextStarAt=25;
   var p1,p2,p3;
   if(runMode==='especial'){
     forceKind='stair';p1=makePipe(393);
