@@ -24,6 +24,14 @@ html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;backgrou
 #nameBtns button{flex:1;font-family:'PressStart',monospace;font-size:13px;padding:13px 0;border:3px solid #543847;border-radius:8px;background:#f89501;color:#fff;text-shadow:2px 2px 0 rgba(0,0,0,.35);cursor:pointer}
 #nameBtns button:active{transform:translateY(2px)}
 #nameSkip{background:#9ee37d!important}
+#mpBox{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.35);z-index:11}
+#mpCard{background:#ded895;border:3px solid #543847;border-radius:10px;padding:22px 20px;width:min(86vw,340px);text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.25)}
+#mpTitle{font-family:'PressStart',monospace;font-size:14px;color:#e86101;text-shadow:2px 2px 0 #fff;margin-bottom:16px;line-height:1.5}
+#mpInput{width:100%;font-family:'PressStart',monospace;font-size:16px;text-align:center;padding:12px 8px;border:3px solid #543847;border-radius:8px;background:#fffbe8;color:#543847;outline:none;text-transform:uppercase}
+#mpBtns{display:flex;gap:12px;margin-top:16px}
+#mpBtns button{flex:1;font-family:'PressStart',monospace;font-size:13px;padding:13px 0;border:3px solid #543847;border-radius:8px;background:#f89501;color:#fff;text-shadow:2px 2px 0 rgba(0,0,0,.35);cursor:pointer}
+#mpBtns button:active{transform:translateY(2px)}
+#mpCancel{background:#9ee37d!important}
 </style>
 </head>
 <body>
@@ -33,6 +41,11 @@ html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;backgrou
 <div id="nameScore"></div>
 <input id="nameInput" maxlength="10" autocomplete="off" autocapitalize="characters" placeholder="SEU NOME">
 <div id="nameBtns"><button id="nameOk">SALVAR</button><button id="nameSkip">PULAR</button></div>
+</div></div>
+<div id="mpBox"><div id="mpCard">
+<div id="mpTitle">SEU NOME</div>
+<input id="mpInput" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="SEU NOME">
+<div id="mpBtns"><button id="mpOk">OK</button><button id="mpCancel">VOLTAR</button></div>
 </div></div>
 <script>
 'use strict';
@@ -149,7 +162,7 @@ function resize(){
     if(sh>vh&&sh-vh<=40)vh=sh;
   }
   if(!vw||!vh)return;
-  H=Math.max(512,Math.min(800,Math.round(W*vh/vw)));
+  H=window.__mpLockH?624:Math.max(512,Math.min(800,Math.round(W*vh/vw))); /* multiplayer: altura logica igual nos dois celulares */
   extra=H-512;mid=extra/2;groundY=H-52;
   cv.width=W*SCALE;cv.height=H*SCALE;
   cv.style.width=vw+'px';cv.style.height=vh+'px';
@@ -196,11 +209,36 @@ var bird={x:80,y:246,vy:0,grav:1,rot:0,rotV:0,rotA:0.4,color:0,frame:1,animT:0,i
 var pipes=[],bullets=[],bulletTimer=240,lastKind='',forceKind=null,score=0,groundX=0,flash=0,shake=0,time=0,lastChomp=0;
 var starBlock=null,nextStarAt=25,powerT=0,sufferT=0,birdOverlap=false; /* estrela: bloco ? aos 25 e a cada +25; imunidade 20s */
 var runMode='normal';
+/* ---------- MULTIPLAYER (teste): sala por codigo, fantasma translucido ---------- */
+var mp={active:false,role:null,peer:null,conn:null,code:'',joinCode:'',name:'',oppName:'',
+  birdSetting:0,oppBirdSetting:0,oppColor:0,oppWing:1,oppY:308,oppTargetY:308,oppRot:0,oppTargetRot:0,
+  oppVy:0,oppScore:0,oppDead:false,oppReady:false,ready:false,rematch:false,oppRematch:false,
+  oppSimY:308,oppSimVy:0,oppSimGrav:0.3,oppSimRot:0,oppSimRotV:0,oppErrY:0,oppErrRot:0,ghostInit:false,
+  posSeq:0,oppSeq:-1,pingSeq:0,rtt:180,rttMin:9999,oneWay:90,clockOffset:0,clockInit:false,lastFlapAt:0,
+  wins:0,oppWins:0,seed:0,rng:null,startScore:0,worldScore:0,localDead:false,resultCounted:false,
+  msg:'',settings:{mode:'normal',pipe:'verde',bg:'day',bgMode:'day',pipeMode:'verde'},settingsDrawn:false,
+  countEnd:0,lastSend:0,oppPresent:false,leaving:false,connectTimer:null,pendingSala:false,disconnectMsg:'',
+  status:'',retryCode:'',retryBroker:null,ws:null,brokerIdx:0,brokerPinned:false,brokerTried:0,joinBroker:null,
+  netGen:0,netConnected:false,lastHeard:0,oppLastHeard:0,heartbeat:null,helloTimer:null,searchTimer:null,resultTimer:null,
+  session:'',matchId:'',roundOver:false,spawnY:308,oppStarted:false,pendingPos:null,oppDeadAt:0,localDeadAt:0,
+  clientId:'c'+Math.random().toString(36).slice(2,10),oppId:'',lastPosAt:0,lastPosTs:0,
+  outQ:[],outPos:null,outPing:null,outPong:null,outPresence:null,lastPub:0,pubTimer:null,
+  bufferMs:850,events:[],seenSeq:{},replayMt:-850,lastSync:0,lastEventRxAt:0,evAppliedAt:[],pendingCorr:0,oppFinalScore:null,deathScheduled:false,
+  diag:{posRx:0,posApplied:0,posDropped:0,dropMid:0,dropSession:0,dropOpp:0,dropDup:0,dropState:0,ageFallback:0,stalls:0,pubSent:0,pubCoalesced:0,corrSnap:0,corrGentle:0}};
+mp.name=lsGet('fb_mp_name','')||lsGet('fb_lastname','');
+mp.birdSetting=lsGet('fb_mp_bird',(settings.color==='especial'||settings.color===undefined)?0:settings.color);
+if(mp.birdSetting==='especial')mp.birdSetting=0; /* sem passarinho especial no versus: so cores normais */
+try{var _q=new URLSearchParams(location.search),_sala=_q.get('sala'),_b=_q.get('b');
+  if(_b!==null&&_b!==''&&!isNaN(+_b))mp.joinBroker=Math.max(0,Math.min(2,+_b));
+  if(_sala){mp.joinCode=_sala.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);mp.pendingSala=!!mp.joinCode;}}catch(e){}
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function gameRandom(){return (mp.active&&mp.rng)?mp.rng():Math.random();}
 /* FACIL: ajuda total ate 100 pontos, voltando ao normal aos poucos de 100 a 140 */
-function easeK(){if(runMode!=='facil')return 0;if(score<=100)return 1;if(score>=140)return 0;return (140-score)/40;}
-/* ESPECIAL: placar comeca no 0, mas a dificuldade ja entra na fase dos 50+ */
+function easeFor(sc){if(runMode!=='facil')return 0;if(sc<=100)return 1;if(sc>=140)return 0;return (140-sc)/40;}
+function easeK(){return easeFor(mp.active?mp.worldScore:score);}
 function phaseScore(){return score+(runMode==='especial'?50:0);}
-function pipeSpeed(){return (phaseScore()>=50?2.15:2)*(1-0.18*easeK());}
+function pipeSpeed(){var sc=mp.active?mp.worldScore:phaseScore();return (sc>=50?2.15:2)*(1-0.18*easeK());}
+var nextPipeIdx=0;
 var bgMode='day',pipeMode='verde',panelT=0,countShown=0,newBest=false,medalIdx=-1,blinkFx=[],blinkTimer=0,deadTimer=0,nameAsked=false,pendingScore=0;
 var buttons=[];
 function rollAppearance(){
@@ -219,50 +257,56 @@ function rollAppearance(){
 function resetBird(x,y){
   bird.x=x;bird.y=y;bird.vy=0;bird.grav=1;bird.rot=0;bird.rotV=0;bird.rotA=0.4;bird.dead=false;bird.idleA=0;
 }
-function toTitle(){rollAppearance();resetBird(120,218+extra*0.62);state='title';paused=false;powerT=0;starBlock=null;}
-function randomGap(prev){
+function toTitle(){mp.active=false;window.__mpLockH=false;resize();rollAppearance();resetBird(120,218+extra*0.62);state='title';paused=false;powerT=0;starBlock=null;
+  if(mp.pendingSala){mp.pendingSala=false;mpEnter();}}
+function randomGap(prev,easeOverride){
   /* bem mais aleatório: usa quase toda a altura expandida (original: fundo do gap 180-360 em 512).
      Limites: boca do cano de cima sempre visível com margem do topo; cano de baixo sempre com
      margem do chão. Salto entre canos seguidos limitado a 205 p/ continuar passável. */
-  var lo=152,hi=Math.max(lo+40,groundY-56),g=lo+Math.random()*(hi-lo),tries=0;
-  var jump=205-55*easeK();
-  while(prev!==undefined&&Math.abs(g-prev)>jump&&tries<24){g=lo+Math.random()*(hi-lo);tries++;}
+  var lo=152,hi=Math.max(lo+40,groundY-56),g=lo+gameRandom()*(hi-lo),tries=0;
+  var jump=205-55*(easeOverride!==undefined?easeOverride:easeK());
+  while(prev!==undefined&&Math.abs(g-prev)>jump&&tries<24){g=lo+gameRandom()*(hi-lo);tries++;}
   if(prev!==undefined&&Math.abs(g-prev)>jump)g=prev+(g>prev?jump:-jump);
   return Math.round(Math.max(lo,Math.min(hi,g)));
 }
 /* Fases de dificuldade (piada do "final" comprimida): 15+ escadinhas, 25+ cano
    inclinado, 35+ plantinhas, 50+ balinhas e um pouco mais rápido. Vãos especiais
    são mais largos p/ continuar passável com a física original. */
-function makePipe(x,prevGap){
-  var kind='normal',r=Math.random(),f=1-0.45*easeK(); /* FACIL: especiais menos frequentes */
+function makePipe(x,prevGap,idx){
+  if(idx===undefined)idx=nextPipeIdx;nextPipeIdx=Math.max(nextPipeIdx,idx+1);
+  /* multiplayer: fase do cano pelo indice no percurso (igual p/ os dois), nao pelo placar local */
+  var eff=mp.active?(mp.startScore+idx):phaseScore();
+  var ease=mp.active?easeFor(eff):easeK();
+  var kind='normal',r=gameRandom(),f=1-0.45*ease; /* FACIL: especiais menos frequentes */
   if(forceKind){kind=forceKind;forceKind=null;}
-  else if(phaseScore()>=35){kind=r<0.22*f?'stair':(r<0.38*f?'tilt':(r<0.78*f?'plant':'normal'));}
-  else if(phaseScore()>=25){kind=r<0.22*f?'stair':(r<0.44*f?'tilt':'normal');}
-  else if(phaseScore()>=15){kind=r<0.32*f?'stair':'normal';}
+  else if(eff>=35){kind=r<0.22*f?'stair':(r<0.38*f?'tilt':(r<0.78*f?'plant':'normal'));}
+  else if(eff>=25){kind=r<0.22*f?'stair':(r<0.44*f?'tilt':'normal');}
+  else if(eff>=15){kind=r<0.32*f?'stair':'normal';}
   if((kind==='stair'||kind==='tilt')&&kind===lastKind)kind='normal';
   lastKind=kind;
-  var gap=randomGap(prevGap),bonus=Math.round(28*easeK()),p={x:x,gap:gap,scored:false,kind:kind,gapH:96+bonus,w:52,angle:-0.42*(1-0.29*easeK()),
+  var gap=randomGap(prevGap,ease),bonus=Math.round(28*ease),p={x:x,gap:gap,scored:false,kind:kind,gapH:96+bonus,w:52,angle:-0.42*(1-0.29*ease),idx:idx,ease:ease,
     cols:[{dx:0,gap:gap,scored:false}],plant:null};
   if(kind==='stair'){
-    var dir=Math.random()<0.5?-1:1,lo=152,hi=Math.max(lo+40,groundY-56);
+    var dir=gameRandom()<0.5?-1:1,lo=152,hi=Math.max(lo+40,groundY-56);
     if(gap+dir*60<lo||gap+dir*60>hi)dir=-dir;
-    p.gapH=124+bonus;p.w=176;var step=Math.round(30*(1-0.27*easeK()));
+    p.gapH=124+bonus;p.w=176;var step=Math.round(30*(1-0.27*ease));
     p.cols=[{dx:0,gap:gap,scored:false},{dx:62,gap:gap+dir*step,scored:false},{dx:124,gap:gap+dir*step*2,scored:false}];
   }else if(kind==='tilt'){p.gapH=120+bonus;}
   else if(kind==='plant'){
     p.gapH=118+bonus;
-    p.plant={side:Math.random()<0.5?'up':'down',t:Math.random()*2.9,lastPhase:0,e:0};
+    p.plant={side:gameRandom()<0.5?'up':'down',t:gameRandom()*2.9,lastPhase:0,e:0};
   }
   return p;
 }
-function plantEmergence(pl){
-  var ph=pl.t%2.9,maxE=44*(1-0.23*easeK()); /* escondida .9s, sobe .45s, mastiga 1.1s, desce .45s */
+function plantEmergence(pl,easeOverride){
+  var ph=pl.t%2.9,maxE=44*(1-0.23*(easeOverride!==undefined?easeOverride:easeK())); /* escondida .9s, sobe .45s, mastiga 1.1s, desce .45s */
   if(ph<0.9)return 0;
   if(ph<1.35){var a=(ph-0.9)/0.45;return maxE*a*a*(3-2*a);}
   if(ph<2.45)return maxE+Math.sin((ph-1.35)*9)*2;
   var b=(ph-2.45)/0.45;return maxE*(1-b*b*(3-2*b));
 }
 function toReady(){
+  mp.active=false;nextPipeIdx=0;
   rollAppearance();resetBird(80,246+extra*0.55);newBest=false;nameAsked=false;
   runMode=settings.mode||'normal';runSpecial=specialBird();sufferT=0;birdOverlap=false;
   /* ESPECIAL: placar normal do 0 (primeiro cano = 1 ponto), fases todas ativas */
@@ -282,13 +326,14 @@ function toReady(){
 }
 function flap(){
   if(bird.dead||bird.y<0)return;
-  bird.vy=-5;bird.grav=0.3;bird.rotV=-10;bird.rotA=0.4;sfx('wing');
+  bird.vy=-5;bird.grav=0.3;bird.rotV=-10;bird.rotA=0.4;sfx('wing');if(mp.active)mpSendFlap();
 }
 function die(hitGround){
   if(state!=='play')return;
   if(immune()&&!hitGround)return; /* estrela ou passarinho especial: imune a cano/plantinha/balinha; chao continua matando */
   state='dead';bird.dead=true;flash=1;shake=4;deadTimer=0;sfx('hit');
   if(!hitGround)setTimeout(function(){sfx('die');},260);
+  if(mp.active){mp.localDead=true;mp.localDeadAt=Date.now();state='mpdead';mpSend({t:'dead',mt:mpMatchTime(),score:score,color:bird.color});mpSendSync();mpCheckRoundEnd();}
 }
 function finishDeath(){
   state='panel';panelT=0;countShown=0;blinkFx=[];blinkTimer=0;
@@ -346,26 +391,47 @@ function update(dt){
   if(bird.animT>=period){bird.animT=0;bird.frame=(bird.frame+1)%4;}
   var wingFrame=[0,1,2,1][bird.frame];
   bird.wing=wingFrame;
-  if(state==='title'||state==='ready'||state==='ranking'||state==='options'){
+  if(mp.active){ /* fantasma v7: REPLAY EXATO ATRASADO.
+       O outro celular manda os eventos (batida de asa com o instante exato
+       da partida + sincronia esparsa). Aqui a gente refaz a fisica dele,
+       passo a passo, numa linha do tempo atrasada pelo buffer (~0,85s).
+       O pulinho e o arco de verdade, igual ao que ele fez, so que atrasado.
+       Sem gravidade livre sem evento, sem perseguir posicao (quicava). */
+    if(state==='mpcount'){ /* contagem: fantasma pairando no spawn */
+      mp.oppY=mp.spawnY;mp.oppRot=0;
+    }else if(state==='play'||state==='mpdead'||state==='mpresult'){
+      mpGhostReplay();
+    }
+    if((state==='play'||state==='mpdead')&&Date.now()-mp.lastSync>500)mpSendSync(); /* sincronia 2Hz */
+  }
+  if(state==='mpcount'){
+    groundX-=2*dt;if(groundX<=-24)groundX+=24;
+    bird.idleA=(bird.idleA+8*dt)%360;bird.bob=Math.sin(bird.idleA*Math.PI/180)*4;
+    if(Date.now()>=mp.countEnd){state='play';flap();mpSendSync();}
+    return;
+  }
+  if(state==='title'||state==='ready'||state==='ranking'||state==='options'||state==='mpmenu'||state==='mpwait'||state==='mpresult'){
     groundX-=2*dt;if(groundX<=-24)groundX+=24;
     bird.idleA=(bird.idleA+8*dt)%360;
     bird.bob=Math.sin(bird.idleA*Math.PI/180)*4;
     return;
   }
-  if(paused)return;
-  if(state==='play'||state==='dead'){
-    if(state==='play'){
+  if(paused&&!mp.active)return; /* versus nao pausa: nao dessincroniza */
+  if(state==='play'||state==='dead'||state==='mpdead'){
+    if(state==='play'||state==='mpdead'){
       var spd=pipeSpeed();
       groundX-=spd*dt;if(groundX<=-24)groundX+=24;
       for(var i=0;i<pipes.length;i++){
-        var p=pipes[i],prevX=p.x;p.x-=spd*dt;
+        var p=pipes[i],prevX=p.x;p.x-=spd*dt;var _scoredNow=false;
         /* recompensa: normal 1, escadinha 1/coluna (3 no grupo), inclinado 2,
            plantinha 2; na fase das balinhas (50+/ESPECIAL) +1 de bonus por coluna */
         for(var ci=0;ci<p.cols.length;ci++){var col=p.cols[ci];
           if(!col.scored&&prevX+col.dx+26>80&&p.x+col.dx+26<=80){col.scored=true;
-            score+=((p.kind==='tilt'||p.kind==='plant')?2:1)+(phaseScore()>=50?1:0);sfx('point');}}
+            var _pts=((p.kind==='tilt'||p.kind==='plant')?2:1)+(((mp.active?mp.worldScore:phaseScore())>=50)?1:0);
+            if(mp.active)mp.worldScore++;if(state==='play'){score+=_pts;sfx('point');_scoredNow=true;}}}
+        if(_scoredNow&&mp.active)mpSendSync();
         if(p.plant){
-          p.plant.t+=dt/60*(1-0.25*easeK());p.plant.e=plantEmergence(p.plant);
+          p.plant.t+=dt/60*(1-0.25*(p.ease!==undefined?p.ease:easeK()));p.plant.e=plantEmergence(p.plant,p.ease);
           var ph=p.plant.t%2.9;
           /* barulhinho real no fim da subida e no meio da mastigada, só com ela na tela */
           if(p.x<288&&p.x>-60&&((p.plant.lastPhase<1.35&&ph>=1.35)||(p.plant.lastPhase<1.9&&ph>=1.9))
@@ -379,18 +445,19 @@ function update(dt){
         }
       }
       /* balinhas (50+): entram pela direita, velocidade justa, sem som inventado */
-      if(phaseScore()>=50){
+      if((mp.active?mp.worldScore:phaseScore())>=50){
         bulletTimer-=dt;
         if(bulletTimer<=0){
-          bulletTimer=(210+Math.random()*110)*(1+0.8*easeK());
-          bullets.push({x:296,y:70+Math.random()*Math.max(60,groundY-170)});
+          bulletTimer=(210+gameRandom()*110)*(1+0.8*easeK());
+          bullets.push({x:296,y:70+gameRandom()*Math.max(60,groundY-170)});
         }
       }
       for(var bi=bullets.length-1;bi>=0;bi--){
         bullets[bi].x-=3.0*(1-0.25*easeK())*dt;
         if(bullets[bi].x<-44)bullets.splice(bi,1);
       }
-      /* estrelinha: bloco ? no vao de um cano a frente, aos 25 e a cada +25 */
+      /* estrelinha: bloco ? no vao de um cano a frente, aos 25 e a cada +25 (item local) */
+      if(state==='play'){
       if(powerT>0)powerT=Math.max(0,powerT-dt);
       if(!starBlock&&score>=nextStarAt){
         /* bloco bem a frente (x>=300): a estrela sai e flutua no vao muito antes
@@ -421,6 +488,7 @@ function update(dt){
           }
         }
         if(starBlock.x<-44)starBlock=null;
+      }
       }
     }
     /* sofrimento engracado: imune batendo em cano/plantinha/balinha sofre (squash/balanco
@@ -533,19 +601,32 @@ function addButton(id,sprite,x,y,w,h,action){
   buttons.push({id:id,x:x,y:y,w:w,h:h,action:action});
   spr(sprite,x,y);
 }
-function drawBird(cx,cy,rot){
-  var name='bird'+bird.color+'_'+(bird.wing||1);
-  if(specialBird()){
-    /* passarinho especial escolhido no menu: piscando rapido sempre, sem glow */
-    name='flash0_'+(bird.wing||1)+'_'+(Math.floor(time/3)%8);
-  }else if(powerT>0&&state==='play'){
+function drawBird(cx,cy,rot){drawBirdSprite(cx,cy,rot,bird.color,specialBird()&&!mp.active,bird.wing||1,1,powerT>0&&state==='play');}
+function drawGhost(){
+  if(!mp.active||!mp.oppPresent)return;
+  var bob=(state==='mpcount')?Math.sin((bird.idleA+40)*Math.PI/180)*4:0;
+  var alpha=0.4;
+  if(!mp.oppStarted&&state!=='mpcount')alpha=0.25; /* buffer enchendo: fantasma apagado no spawn */
+  if(mp.oppDead&&mp.oppDeadAt){ /* morto: cai e some, nao fica deitado no chao */
+    var age=(Date.now()-mp.oppDeadAt)/1000;
+    alpha=age<1.1?0.4:Math.max(0,0.4*(1-(age-1.1)/0.9));
+    if(alpha<=0.02)return;
+  }
+  drawBirdSprite(bird.x+5,mp.oppY+10+bob,mp.oppRot,mp.oppColor,false,mp.oppWing,alpha,false);
+}
+function drawBirdSprite(cx,cy,rot,color,special,wing,alpha,powerFlash){
+  var name='bird'+color+'_'+wing;
+  if(special){
+    /* passarinho especial escolhido no menu: piscando rapido sempre, sem glow (so no modo sozinho) */
+    name='flash0_'+wing+'_'+(Math.floor(time/3)%8);
+  }else if(powerFlash){
     var warn=powerT<=120; /* ultimos 2s: pisca de volta ao normal */
     if(!warn||Math.floor(time/6)%2===0)
-      name='flash'+bird.color+'_'+(bird.wing||1)+'_'+(Math.floor(time/3)%8);
+      name='flash'+color+'_'+wing+'_'+(Math.floor(time/3)%8);
   }
   if(!sprites[name]){window.__badBird=name;name='bird0_1';}
-  ctx.save();ctx.translate(cx,cy);ctx.rotate((rot||0)*Math.PI/180);
-  if(sufferT>0&&state==='play'&&!runSpecial){
+  ctx.save();ctx.globalAlpha=(alpha===undefined?1:alpha);ctx.translate(cx,cy);ctx.rotate((rot||0)*Math.PI/180);
+  if(sufferT>0&&state==='play'&&!runSpecial&&alpha===1){
     var sp2=1-sufferT/18; /* 0..1: achata e balanca, depois volta ao normal */
     ctx.rotate(Math.sin(sufferT*1.1)*12*(sufferT/18)*Math.PI/180);
     ctx.scale(1-0.24*Math.sin(Math.PI*Math.min(1,sp2*1.6)),1+0.18*Math.sin(Math.PI*Math.min(1,sp2*1.6)));
@@ -578,7 +659,7 @@ function draw(){
   }
   /* canos: cor escolhida no menu (padrão: verdes de dia, vermelhos pipe2 à noite).
      Boca (cap 52x24) sempre virada p/ o gap e corpo estendido além das bordas. */
-  if(state==='play'||state==='dead'||state==='panel'){
+  if(state==='play'||state==='dead'||state==='panel'||state==='mpcount'||state==='mpdead'||state==='mpresult'){
     var upS=sprites[(pipeMode==='vermelho')?'pipe2_up':'pipe_up'];
     var downS=sprites[(pipeMode==='vermelho')?'pipe2_down':'pipe_down'];
     /* plantinhas primeiro: o cano desenhado depois cobre o caule dentro da boca */
@@ -653,23 +734,41 @@ function draw(){
   /* chão */
   for(var gx=groundX-24;gx<W;gx+=336)ctx.drawImage(sprites.land,0,0,336,52,Math.round(gx),groundY,336,52);
   if(state==='title'){
-    spr('title',(W-178)/2,150+extra*0.62);
-    drawBird(W/2,218+extra*0.62+(bird.bob||0),0);
-    addButton('menu','button_menu',(W-80)/2,270+extra*0.62,80,28,function(){state='options';sfx('swoosh');});
-    addButton('play','button_play',28,340+extra*0.72,116,70,function(){sfx('swoosh');toReady();});
-    addButton('score','button_score',144,340+extra*0.72,116,70,function(){state='ranking';sfx('swoosh');});
+    spr('title',(W-178)/2,140+extra*0.62);
+    drawBird(W/2,208+extra*0.62+(bird.bob||0),0);
+    addButton('menu','button_menu',(W-80)/2,256+extra*0.62,80,28,function(){state='options';sfx('swoosh');});
+    addButton('play','button_play',28,318+extra*0.72,116,70,function(){sfx('swoosh');toReady();});
+    addButton('score','button_score',144,318+extra*0.72,116,70,function(){state='ranking';sfx('swoosh');});
+    mpButton((W-208)/2,402+extra*0.78,208,38,'MULTIPLAYER',function(){sfx('swoosh');mpEnter();},'#2a9d2a','#ffffff',13);
     spr('brand_copyright',(W-126)/2,groundY-14);
   }else if(state==='ready'){
     spr('text_ready',(W-196)/2,146+extra*0.55);
     spr('tutorial',(W-114)/2,220+extra*0.55);
     drawBird(bird.x+10,bird.y+10+(bird.bob||0),0);
-  }else if(state==='play'||state==='dead'||state==='panel'){
-    drawBird(bird.x+10,bird.y+10,bird.rot);
-    if(state==='play'){
+  }else if(state==='play'||state==='dead'||state==='panel'||state==='mpcount'||state==='mpdead'||state==='mpresult'){
+    drawGhost(); /* fantasma atras, translucido, sem colisao */
+    drawBird(bird.x+10,bird.y+10+(state==='mpcount'?(bird.bob||0):0),bird.rot);
+    if(state==='play'&&!mp.active){
       drawBigScore(score,W/2,64+extra*0.22);
       addButton('pause',paused?'button_resume':'button_pause',10,36,26,28,function(){paused=!paused;sfx('swoosh');});
       if(paused)text('PAUSADO',W/2,H/2-40,16,'#ffffff');
     }
+    if(mp.active&&(state==='play'||state==='mpdead'||state==='mpcount'))drawMpScoreboard();
+    if(state==='mpcount'){
+      var n=Math.max(1,Math.min(3,Math.ceil((mp.countEnd-Date.now())/1000)));
+      text(String(n),W/2,190,44,'#ffffff');
+      text((mp.name||'VOCE').slice(0,10)+'  X  '+(mp.oppName||'...').slice(0,10),W/2,250,10,'#ffffff');
+    }
+    if(state==='mpdead'&&!mp.oppDead){
+      drawPanel9(34,84,W-68,112);
+      text('VOCE MORREU',W/2,112,14,'#c0392b');
+      text('ESPERANDO '+(mp.oppName||'AMIGO').slice(0,10)+'...',W/2,140,10,'#543847');
+      text((mp.oppName||'AMIGO').slice(0,10)+': '+mp.oppScore+' PONTOS',W/2,164,9,'#2a7a2a');
+      text('VOCE: '+score+' PONTOS',W/2,184,9,'#543847');
+      mpButton((W-150)/2,206,150,36,'SAIR DA SALA',function(){sfx('swoosh');mpLeave(true);},'#9ee37d','#543847',10);
+    }
+    if(state==='play'&&mp.oppDead)text((mp.oppName||'AMIGO').slice(0,10)+' MORREU! CONTINUA!',W/2,120,9,'#ffffff');
+    if(state==='mpresult')drawMpResult();
     if(state==='panel'){
       var gt=Math.min(1,panelT/22),ge=1-Math.pow(1-gt,3);
       spr('text_game_over',(W-204)/2,60+extra*0.5+(130+extra*0.58-(60+extra*0.5))*ge-40*(1-ge));
@@ -691,6 +790,8 @@ function draw(){
         addButton('menu','button_menu',(W-80)/2,424+extra*0.82,80,28,function(){sfx('swoosh');toTitle();});
       }
     }
+  }else if(state==='mpmenu'){drawMpMenu();
+  }else if(state==='mpwait'){drawMpWait();
   }else if(state==='ranking'){
     var rh=Math.min(H-70,392),ry=(H-rh)/2;
     drawPanel9(18,ry,W-36,rh);
@@ -784,11 +885,12 @@ cv.addEventListener('pointerdown',function(e){
 },{passive:false});
 window.addEventListener('keydown',function(e){
   if(e.code==='Space'||e.code==='ArrowUp'){e.preventDefault();
-    if(document.getElementById('nameBox').style.display==='flex')return;
+    if(document.getElementById('nameBox').style.display==='flex'||document.getElementById('mpBox').style.display==='flex')return;
     tap(W/2,H/2);}
 });
 document.addEventListener('visibilitychange',function(){
-  if(document.hidden&&state==='play')paused=true;
+  if(document.hidden&&state==='play'&&!mp.active)paused=true;
+  if(!document.hidden&&mp.active){mpSendSync();mpSend({t:'ping',dead:mpDeadSignal(),score:score,state:state});}
 });
 /* ---------- loop liso: dt limitado, subpassos de no máx. 1 frame ---------- */
 var last=0;
@@ -814,13 +916,766 @@ if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){
     navigator.serviceWorker.register('sw.js').catch(function(){});
   });
 }
+
+/* ================= MULTIPLAYER ================= */
+function mpButton(x,y,w,h,label,action,bg,fg,size,disabled){
+  buttons.push({id:label,x:x,y:y,w:w,h:h,action:disabled?function(){}:action});
+  ctx.fillStyle=disabled?'#b8a888':(bg||'#f89501');ctx.strokeStyle='#543847';ctx.lineWidth=3;
+  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,8);else ctx.rect(x,y,w,h);ctx.fill();ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,0.55)';ctx.lineWidth=2;
+  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x+3,y+3,w-6,h-6,6);else ctx.rect(x+3,y+3,w-6,h-6);ctx.stroke();
+  text(label,x+w/2,y+h/2+1,size||11,disabled?'#6a5a4a':(fg||'#ffffff'));
+}
+function mpWrap(str,x,y,size,color,maxChars,lineH){
+  var words=String(str||'').split(' '),line='',yy=y;
+  for(var i=0;i<words.length;i++){
+    if((line+' '+words[i]).trim().length>maxChars){text(line.trim(),x,yy,size,color);yy+=lineH;line=words[i];}
+    else line+=' '+words[i];
+  }
+  if(line.trim())text(line.trim(),x,yy,size,color);
+  return yy;
+}
+function mpBirdRow(cy){
+  /* versus: SO cores normais + aleatorio entre elas. Nada de passarinho especial. */
+  var items=[['AMARELO',0],['AZUL',1],['VERMELHO',2],['ALEAT.','aleat']],spacing=62;
+  text('SEU PASSARO',W/2,cy-38,10,'#543847');
+  for(var i=0;i<items.length;i++){
+    var ix=W/2-(items.length-1)*spacing/2+i*spacing,sel=mp.birdSetting===items[i][1];
+    if(sel){ctx.fillStyle='rgba(248,149,1,0.35)';ctx.fillRect(ix-29,cy-28,58,70);
+      ctx.strokeStyle='#e86101';ctx.lineWidth=3;ctx.strokeRect(ix-29,cy-28,58,70);}
+    if(items[i][1]==='aleat')text('?',ix,cy,20,'#543847');
+    else ctx.drawImage(sprites['bird'+items[i][1]+'_1'],ix-20,cy-20,40,40);
+    text(items[i][0],ix,cy+34,6,'#543847');
+    (function(v,x){buttons.push({id:'mpbird',x:x-31,y:cy-32,w:62,h:80,action:function(){
+      mp.birdSetting=v;lsSet('fb_mp_bird',v);sfx('swoosh');mpSendLobby();}});})(items[i][1],ix);
+  }
+}
+function mpResetRoundFlags(){
+  mp.localDead=false;mp.oppDead=false;mp.localDeadAt=0;mp.oppDeadAt=0;
+  mp.resultCounted=false;mp.roundOver=false;mp.oppStarted=false;mp.pendingPos=null;mp.ghostInit=false;mp.lastPosAt=0;mp.lastPosTs=0;mp.ghostStalled=false;mp.helloSent=false;
+  mp.events=[];mp.seenSeq={};mp.replayMt=-mp.bufferMs;mp.pendingCorr=0;mp.oppFinalScore=null;mp.deathScheduled=false;mp.lastEventRxAt=0;mp.evAppliedAt=[];
+}
+function mpDeadSignal(){return !!(mp.localDead&&!mp.roundOver&&(state==='play'||state==='mpdead'));}
+function mpEnter(){
+  mp.active=false;mp.msg='';mpResetRoundFlags();mp.matchId='';window.__mpLockH=true;resize();
+  rollAppearance();resetBird(120,218+extra*0.62);state='mpmenu';paused=false;
+}
+function mpExitToTitle(){mpLeave(true);}
+function drawMpMenu(){
+  drawPanel9(14,34,W-28,H-88);
+  text('MULTIPLAYER',W/2,66,15,'#e86101');
+  text('JOGUE COM UM AMIGO',W/2,90,8,'#543847');
+  text('SEU NOME',W/2,116,10,'#543847');
+  mpButton(54,128,W-108,38,mp.name?mp.name.slice(0,12):'DIGITAR NOME',function(){
+    mpPrompt('SEU NOME',mp.name,12,function(v){mpSetName(v);});
+  },'#fffbe8','#543847',12);
+  mpBirdRow(214);
+  mpButton(44,262,W-88,42,'CRIAR SALA',function(){mpEnsureName(function(){mpCreateRoom();});},'#2a9d2a','#ffffff',13);
+  text('CODIGO DO AMIGO',W/2,322,9,'#543847');
+  mpButton(44,332,W-88,42,mp.joinCode?mp.joinCode:'COLAR OU DIGITAR CODIGO',function(){
+    mpPrompt('CODIGO DA SALA',mp.joinCode,6,function(v){mp.joinCode=v;mp.retryCode='';mp.msg='';},true);
+  },'#fffbe8','#543847',mp.joinCode?16:8);
+  mpButton(44,386,W-88,42,'ENTRAR NA SALA',function(){
+    mpEnsureName(function(){
+      if(mp.joinCode)mpJoinRoom(mp.joinCode);
+      else mpPrompt('CODIGO DA SALA','',6,function(v){mp.joinCode=v;mpJoinRoom(v);},true);
+    });
+  },'#f89501','#ffffff',12);
+  if(mp.msg)mpWrap(mp.msg,W/2,448,8,'#c0392b',30,15);
+  if(mp.retryCode){
+    mpButton(64,474,W-128,34,'TENTAR DE NOVO',function(){
+      mpEnsureName(function(){mpJoinRoom(mp.retryCode);});
+    },'#f89501','#ffffff',11);
+  }
+  mpButton((W-110)/2,H-104,110,34,'VOLTAR',function(){sfx('swoosh');mpExitToTitle();},'#9ee37d','#543847',11);
+}
+/* o resto e sorteado pelo jogo: modo/cano/fundo saem da semente da partida,
+   iguais p/ os dois; ninguem escolhe. RNG separado p/ nao gastar o do percurso. */
+function mpDrawSettings(seed){
+  var r=mulberry32((seed^0x9E3779B9)>>>0);
+  var _mr=r(); /* casual: NORMAL 55%, FACIL 30%, ESPECIAL 15% (raro) */
+  var mode=_mr<0.55?'normal':(_mr<0.85?'facil':'especial');
+  var pipe=r()<0.5?'verde':'vermelho';
+  var bg=r()<0.5?'day':'night';
+  return {mode:mode,pipe:pipe,bg:bg,bgMode:bg,pipeMode:pipe};
+}
+function mpApplyDrawnSettings(seed){
+  mp.seed=seed;mp.settings=mpDrawSettings(seed);mp.settingsDrawn=true;
+  bgMode=mp.settings.bgMode;pipeMode=mp.settings.pipeMode;
+}
+function mpPlayerRow(y,name,birdSetting,ready,present){
+  ctx.fillStyle='rgba(255,255,255,0.35)';ctx.strokeStyle='#543847';ctx.lineWidth=2;
+  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(34,y,W-68,44,8);else ctx.rect(34,y,W-68,44);ctx.fill();ctx.stroke();
+  if(present){
+    if(birdSetting==='aleat')text('?',62,y+22,18,'#543847');
+    else ctx.drawImage(sprites['bird'+(birdSetting||0)+'_1'],42,y+2,40,40);
+    text((name||'...').slice(0,12),92,y+22,11,'#543847','left');
+    text(ready?'PRONTO':'...',W-44,y+22,8,ready?'#2a7a2a':'#8a7a5a','right');
+  }else text('ESPERANDO AMIGO...',W/2,y+22,9,'#8a7a5a');
+}
+function drawMpWait(){
+  drawPanel9(14,30,W-28,H-84);
+  text('SALA',W/2,58,11,'#543847');
+  text(mp.code||'------',W/2,88,24,'#e86101');
+  mpButton(54,104,W-108,32,'COPIAR LINK DA SALA',function(){mpShareLink();},'#fffbe8','#543847',9);
+  if(mp.status)text(mp.status.slice(0,38),W/2,148,7,'#2a7a2a');
+  mpPlayerRow(158,mp.name,mp.birdSetting,mp.role==='host'?true:mp.ready,true);
+  mpPlayerRow(206,mp.oppName,mp.oppBirdSetting,mp.oppReady,mp.oppPresent);
+  if(mp.msg)text(mp.msg.slice(0,34),W/2,282,7,'#2a7a2a');
+  mpBirdRow(352);
+  if(mp.role==='host'){
+    var can=mp.oppPresent&&mp.oppReady;
+    mpButton(44,416,W-88,40,can?'COMECAR':'ESPERANDO PRONTO',function(){mpHostStart();},'#2a9d2a','#ffffff',13,!can);
+  }else{
+    mpButton(44,416,W-88,40,mp.ready?'PRONTO! (TOQUE P/ CANCELAR)':'ESTOU PRONTO',function(){
+      mp.ready=!mp.ready;sfx('swoosh');mpSendLobby();
+    },mp.ready?'#2a9d2a':'#f89501','#ffffff',mp.ready?9:12);
+  }
+  mpButton((W-140)/2,470,140,32,'SAIR DA SALA',function(){sfx('swoosh');mpLeave(true);},'#9ee37d','#543847',10);
+}
+function drawMpScoreboard(){
+  drawPanel9(8,8,W-16,40);
+  text((mp.name||'VOCE').slice(0,8),16,22,9,'#543847','left');
+  text(String(score),W/2-26,22,13,'#e86101','right');
+  text('X',W/2,22,10,'#543847');
+  text(String(mp.oppScore),W/2+26,22,13,mp.oppDead?'#b8a888':'#2a7a2a','left');
+  text((mp.oppName||'...').slice(0,8),W-16,22,9,mp.oppDead?'#b8a888':'#543847','right');
+  text('VITORIAS '+mp.wins+' - '+mp.oppWins,W/2,39,6,'#8a7a5a');
+}
+function drawMpResult(){
+  drawPanel9(24,110,W-48,392);
+  var title=mp.disconnectMsg?'FIM DE JOGO':(score>mp.oppScore?'VOCE VENCEU!':score<mp.oppScore?'VOCE PERDEU':'EMPATE!');
+  text(title,W/2,158,15,score>=mp.oppScore?'#2a7a2a':'#c0392b');
+  if(mp.disconnectMsg)mpWrap(mp.disconnectMsg,W/2,188,8,'#543847',28,15);
+  text((mp.name||'VOCE').slice(0,10),W/2,232,11,'#543847');
+  text(String(score),W/2,262,26,'#e86101');
+  text('X',W/2,292,12,'#543847');
+  text(String(mp.oppScore),W/2,322,26,'#2a7a2a');
+  text((mp.oppName||'...').slice(0,10),W/2,352,11,'#543847');
+  text('VITORIAS '+mp.wins+' - '+mp.oppWins,W/2,382,9,'#8a7a5a');
+  if(!mp.disconnectMsg){
+    mpButton(44,404,W-88,42,mp.rematch?(mp.oppRematch?'COMECANDO...':'ESPERANDO REVANCHE'):'REVANCHE',function(){
+      mp.rematch=true;mp.roundOver=true;sfx('swoosh');mpSend({t:'rematch'});mpMaybeRematch();
+    },'#2a9d2a','#ffffff',mp.rematch?8:13);
+  }
+  mpButton((W-170)/2,mp.disconnectMsg?404:456,170,36,'MENU MULTIPLAYER',function(){sfx('swoosh');mpLeaveToMenu();},'#9ee37d','#543847',10);
+}
+/* ---- nome / codigo (cartao no estilo do jogo) ---- */
+var mpPromptCb=null,mpPromptCode=false;
+function mpPrompt(title,initial,max,cb,isCode){
+  mpPromptCb=cb;mpPromptCode=!!isCode;
+  document.getElementById('mpTitle').textContent=title;
+  var inp=document.getElementById('mpInput');
+  inp.maxLength=isCode?300:max;inp.value=initial||'';
+  inp.placeholder=isCode?'COLE O LINK OU CODIGO':'SEU NOME';
+  document.getElementById('mpBox').style.display='flex';
+  setTimeout(function(){inp.focus();inp.select();},60);
+}
+document.getElementById('mpInput').addEventListener('input',function(e){
+  if(!mpPromptCode)e.target.value=e.target.value.toUpperCase();
+  /* codigo: deixa colar o link inteiro; a extracao acontece no OK */
+});
+function mpExtractCode(v){
+  if(!v)return '';
+  var m=String(v).match(/sala=([A-Za-z0-9]{6})/i);
+  if(m)return m[1].toUpperCase();
+  var clean=String(v).toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(clean.length===6)return clean;
+  var toks=String(v).toUpperCase().match(/[A-Z0-9]{6}/g);
+  return toks?toks[toks.length-1]:'';
+}
+document.getElementById('mpOk').addEventListener('click',function(){
+  var raw=(document.getElementById('mpInput').value||'').trim();
+  var v=mpPromptCode?mpExtractCode(raw):raw.toUpperCase();
+  if(mpPromptCode&&!v){document.getElementById('mpTitle').textContent='CODIGO INVALIDO, TENTA DE NOVO';return;}
+  document.getElementById('mpBox').style.display='none';
+  if(mpPromptCb&&v)mpPromptCb(v);mpPromptCb=null;sfx('swoosh');
+});
+document.getElementById('mpCancel').addEventListener('click',function(){
+  document.getElementById('mpBox').style.display='none';mpPromptCb=null;
+});
+function mpSetName(v){mp.name=v.slice(0,12);lsSet('fb_mp_name',mp.name);lsSet('fb_lastname',mp.name);mp.msg='';}
+function mpEnsureName(cb){
+  if(mp.name){cb();return;}
+  mpPrompt('SEU NOME','',12,function(v){mpSetName(v);cb();});
+}
+/* ---- rede v2: relay MQTT (WebSocket seguro) ----
+   v1 era PeerJS/WebRTC direto: entre redes diferentes a conexao nunca abria
+   e a tela ficava travada. Agora as mensagens JSON minusculas passam por um
+   broker MQTT publico (relay), que funciona em qualquer rede. Cliente MQTT
+   3.1.1 minimo: CONNECT/SUBSCRIBE/PUBLISH QoS0/PING. Topicos por sala:
+   flappy-mp/v10/CODIGO/h (dono->convidado) e /g (convidado->dono). */
+var MP_BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/'];
+function mpCodeGen(){
+  var abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789',c='';
+  for(var i=0;i<6;i++)c+=abc[Math.floor(Math.random()*abc.length)];
+  return c;
+}
+function mpTopic(dir){return 'flappy-mp/v10/'+String(mp.code||'').toLowerCase()+'/'+dir;}
+function mpEncLen(n){var o=[];do{var d=n%128;n=Math.floor(n/128);if(n)d|=0x80;o.push(d);}while(n);return o;}
+function mpEncStr(str){var b=[];for(var i=0;i<str.length;i++)b.push(str.charCodeAt(i)&0xff);return [b.length>>8,b.length&255].concat(b);}
+function mpPkt(type,body){return new Uint8Array([type].concat(mpEncLen(body.length),body));}
+function mpWsSend(bytes){try{if(mp.ws&&mp.ws.readyState===1)mp.ws.send(bytes);}catch(e){}}
+/* Ritmo de envio (v6): o broker publico limita ~10 mensagens/s por conexao.
+   Medido no EMQX: 30Hz -> so 140/450 entregues, em rajadas com pausas de
+   ate 800ms; 20Hz -> metade; 10Hz -> tudo, limpo. Na v4/v5 mandavamos 30Hz:
+   o fantasma simulava gravidade durante as pausas, caia ate o chao, voltava
+   com a rajada e caia de novo (loop nos dois iPhones). Agora TODA publicacao
+   passa por uma fila com intervalo minimo de 115ms:
+   controle (start/dead/rematch/lobby) primeiro, pong, posicao (so a mais
+   nova; as velhas sao descartadas, nunca rajada atrasada) e ping por ultimo. */
+function mpPublishNow(item){
+  mp.lastPub=Date.now();mp.diag.pubSent++;
+  var payload=JSON.stringify(item.obj);
+  var body=mpEncStr(mpTopic(mp.role==='host'?'h':'g'));
+  for(var i=0;i<payload.length;i++)body.push(payload.charCodeAt(i)&0xff);
+  mpWsSend(mpPkt(item.retain?0x31:0x30,body));
+}
+function mpFlushOut(){
+  if(mp.pubTimer){clearTimeout(mp.pubTimer);mp.pubTimer=null;}
+  if(!mp.netConnected)return;
+  var item=null;
+  if(mp.outQ.length)item=mp.outQ.shift();
+  else if(mp.outPong){item=mp.outPong;mp.outPong=null;}
+  else if(mp.outPos){item=mp.outPos;mp.outPos=null;}
+  else if(mp.outPresence){item=mp.outPresence;mp.outPresence=null;}
+  else if(mp.outPing){item=mp.outPing;mp.outPing=null;}
+  if(!item)return;
+  var wait=115-(Date.now()-mp.lastPub);
+  if(wait>0){ /* devolve e espera a vez */
+    if(item.kind==='pos'&&!mp.outPos)mp.outPos=item;
+    else if(item.kind==='pong'&&!mp.outPong)mp.outPong=item;
+    else if(item.kind==='presence'&&!mp.outPresence)mp.outPresence=item;
+    else if(item.kind==='ping'&&!mp.outPing)mp.outPing=item;
+    else mp.outQ.unshift(item);
+    mp.pubTimer=setTimeout(mpFlushOut,wait);
+    return;
+  }
+  mpPublishNow(item);
+  if(mp.outQ.length||mp.outPos||mp.outPing||mp.outPong||mp.outPresence)
+    mp.pubTimer=setTimeout(mpFlushOut,115);
+}
+function mpSend(obj,retain,now){
+  obj.from=mp.clientId;if(mp.session)obj.sid=mp.session;obj.mid=mp.matchId||'';
+  if(now){if(mp.netConnected)mpPublishNow({obj:obj,retain:retain,kind:'now'});return;}
+  if(obj.t==='sync'){
+    if(mp.outPos)mp.diag.pubCoalesced++;
+    mp.outPos={obj:obj,retain:false,kind:'pos'};
+  }else if(obj.t==='ping'){mp.outPing={obj:obj,retain:false,kind:'ping'};}
+  else if(obj.t==='pong'){mp.outPong={obj:obj,retain:false,kind:'pong'};}
+  else if(obj.t==='lobby'||obj.t==='hello'){
+    /* presenca: so a mais nova, prioridade baixa. Sem isso, lobby<->hello
+       virava um loop infinito de mensagens comendo todo o orcamento do
+       broker e matando o fluxo de posicoes (achado no teste v6). */
+    mp.outPresence={obj:obj,retain:!!retain,kind:'presence'};
+  }
+  else mp.outQ.push({obj:obj,retain:!!retain,kind:'ctl'});
+  mpFlushOut();
+}
+function mpResetClock(){
+  mp.clockInit=false;mp.clockOffset=0;mp.rtt=180;mp.rttMin=9999;mp.oneWay=90;
+}
+function mpMatchTime(){return Date.now()-mp.countEnd;}
+function mpSendFlap(){
+  if(state!=='play')return;
+  mp.lastSend=Date.now();mp.lastFlapAt=mp.lastSend;
+  /* evento de batida: instante exato na linha do tempo da partida.
+     Trafego total: batidas ~2/s + sincronia 2/s + ping/pong 1/s = ~5/s,
+     metade do limite medido do broker (~10/s). */
+  mpSend({t:'flap',q:++mp.posSeq,mt:mpMatchTime(),y:Math.round(bird.y*10)/10,color:bird.color,score:score});
+}
+function mpSendSync(){
+  mp.lastSync=Date.now();mp.lastSend=mp.lastSync;
+  mpSend({t:'sync',q:++mp.posSeq,mt:mpMatchTime(),
+    y:Math.round(bird.y*10)/10,vy:Math.round(bird.vy*100)/100,
+    rot:Math.round(bird.rot*10)/10,rv:Math.round(bird.rotV*100)/100,
+    wing:bird.wing||1,color:bird.color,score:score,dead:mpDeadSignal()});
+}
+function mpClamp(v,lo,hi,def){return (typeof v==='number'&&isFinite(v))?Math.max(lo,Math.min(hi,v)):def;}
+/* recebe evento do oponente e guarda na linha do tempo (ordenado por mt).
+   Fora de ordem e duplicado sao tratados aqui; nada e aplicado na hora. */
+function mpGhostEvent(d){
+  if(typeof d.mt!=='number'||!isFinite(d.mt)){mp.diag.posDropped++;return;}
+  if(typeof d.q==='number'){
+    if(mp.seenSeq[d.q]){mp.diag.dropDup++;return;}
+    mp.seenSeq[d.q]=1;
+  }
+  mp.diag.posApplied++;mp.lastEventRxAt=Date.now();mp.lastPosAt=mp.lastEventRxAt;
+  if(d.color>=0&&d.color<=2)mp.oppColor=d.color;
+  if(d.t==='dead'||(d.t==='sync'&&d.dead)){
+    if(mp.deathScheduled)return;
+    mp.deathScheduled=true;
+    if(typeof d.score==='number')mp.oppFinalScore=d.score;
+    mp.events.push({t:'dead',mt:d.mt,score:d.score});
+  }else{
+    mp.events.push(d);
+  }
+  mp.events.sort(function(a,b){return a.mt-b.mt;});
+  if(mp.events.length>400)mp.events.splice(0,mp.events.length-400);
+}
+function mpGhostApplyEvent(ev){
+  mp.evAppliedAt.push(Date.now());
+  if(ev.t==='flap'){
+    /* ancora na altura exata da batida: o arco recomeca do ponto certo,
+       deriva de relogio nao acumula. Nao e perseguir posicao: e o evento. */
+    if(typeof ev.y==='number'&&mp.oppStarted){
+      var fy=mpClamp(ev.y,0,groundY,mp.oppSimY)-mp.oppSimY;
+      if(Math.abs(fy)<20){mp.oppSimY+=fy;mp.pendingCorr=0;if(Math.abs(fy)>3)mp.diag.corrGentle++;}
+      else if(mp.pendingCorr){mp.oppSimY+=mp.pendingCorr;mp.pendingCorr=0;mp.diag.corrGentle++;}
+    }else if(mp.pendingCorr){mp.oppSimY+=mp.pendingCorr;mp.pendingCorr=0;mp.diag.corrGentle++;}
+    mp.oppSimVy=-5;mp.oppSimGrav=0.3;mp.oppSimRotV=-10;
+    if(typeof ev.score==='number')mp.oppScore=ev.score;
+    mp.oppStarted=true;
+  }else if(ev.t==='sync'){
+    if(typeof ev.score==='number'&&!mp.oppDead)mp.oppScore=ev.score;
+    if(ev.wing)mp.oppWing=ev.wing;
+    if(mp.oppStarted&&!mp.oppDead&&typeof ev.y==='number'){
+      var err=mpClamp(ev.y,0,groundY,mp.oppSimY)-mp.oppSimY;
+      if(Math.abs(err)>15){ /* deriva grande: encaixa na sincronia */
+        mp.oppSimY=mpClamp(ev.y,0,groundY,mp.oppSimY);
+        mp.oppSimVy=mpClamp(ev.vy,-6,8.5,mp.oppSimVy);
+        mp.oppSimRot=mpClamp(ev.rot,-20,90,mp.oppSimRot);
+        mp.oppSimRotV=mpClamp(ev.rv,-12,12,mp.oppSimRotV);
+        mp.oppSimGrav=0.3;mp.pendingCorr=0;mp.diag.corrSnap++;
+      }else if(Math.abs(err)>3){
+        mp.pendingCorr=err/2;
+      }
+    }
+  }else if(ev.t==='dead'){
+    if(typeof ev.score==='number')mp.oppScore=ev.score;
+    if(mp.oppFinalScore!==null)mp.oppScore=mp.oppFinalScore;
+    mp.oppStarted=true;
+    mpMarkOppDead(mp.oppScore);
+  }
+}
+/* avanca o replay ate (agora - buffer), em passos fixos de 1/60 com as
+   constantes exatas do jogo; eventos entram no instante exato deles. */
+function mpGhostReplay(){
+  var target=Date.now()-mp.countEnd-mp.bufferMs;
+  if(target<mp.replayMt)target=mp.replayMt; /* relogio nao anda p/ tras */
+  var guard=0;
+  while(mp.replayMt<target&&guard++<600){
+    var stepEnd=Math.min(target,mp.replayMt+16.667);
+    /* evento entra no instante exato dele, nao no fim do passo */
+    if(mp.events.length&&mp.events[0].mt>mp.replayMt&&mp.events[0].mt<stepEnd)stepEnd=mp.events[0].mt;
+    while(mp.events.length&&mp.events[0].mt<=stepEnd){
+      mpGhostApplyEvent(mp.events.shift());
+    }
+    if(mp.replayMt>=0&&(mp.oppStarted||mp.oppDead)){
+      var dt=(stepEnd-mp.replayMt)/16.667;
+      if(dt>0){
+        mp.oppSimVy+=mp.oppSimGrav*dt;if(mp.oppSimVy>8)mp.oppSimVy=8;
+        mp.oppSimY+=mp.oppSimVy*dt;
+        if(mp.oppSimY>=groundY-20){mp.oppSimY=groundY-20;mp.oppSimVy=0;mp.oppSimGrav=0;}
+        if(mp.oppSimY<0)mp.oppSimY=0;
+        mp.oppSimRot+=mp.oppSimRotV*dt;mp.oppSimRotV+=0.4*dt;
+        if(mp.oppSimRot<-20)mp.oppSimRot=-20;if(mp.oppSimRot>90)mp.oppSimRot=90;
+      }
+    }
+    mp.replayMt=stepEnd;
+  }
+  if(mp.replayMt<0){mp.oppY=mp.spawnY;mp.oppRot=0;}
+  else{
+    mp.oppY=mp.oppSimY;mp.oppRot=mp.oppSimRot;mp.oppVy=mp.oppSimVy;
+    mp.oppWing=[0,1,2,1][Math.floor(Math.max(0,mp.replayMt)/50)%4];
+  }
+}
+function mpLobbyData(){
+  return {t:'lobby',name:mp.name,birdSetting:mp.birdSetting,ready:mp.ready,ts:Date.now(),dead:false,score:score,
+    settings:mp.role==='host'?mp.settings:null,seed:mp.role==='host'?mp.seed:null};
+}
+function mpSendLobby(){mpSend(mpLobbyData(),mp.role==='host'); /* dono: retido, convidado que chega depois recebe */}
+function mpNetConnect(gen){
+  if(gen!==mp.netGen)return;
+  var url=MP_BROKERS[mp.brokerIdx%MP_BROKERS.length];
+  var ws;
+  try{ws=new WebSocket(url,'mqtt');}catch(e){mpNetRetry(gen);return;}
+  ws.binaryType='arraybuffer';mp.ws=ws;mp.netConnected=false;
+  var buf=new Uint8Array(0),opened=false;
+  var openTimer=setTimeout(function(){if(!opened){try{ws.close();}catch(e){}}},5000);
+  ws.onopen=function(){
+    opened=true;clearTimeout(openTimer);
+    var cid='flappy-'+mp.clientId+'-'+Math.floor(Math.random()*99999);
+    mpWsSend(mpPkt(0x10,mpEncStr('MQTT').concat([4,2,0,30],mpEncStr(cid))));
+  };
+  ws.onmessage=function(ev){
+    if(gen!==mp.netGen)return;
+    var chunk=new Uint8Array(ev.data);
+    var merged=new Uint8Array(buf.length+chunk.length);merged.set(buf);merged.set(chunk,buf.length);buf=merged;
+    while(buf.length>=2){
+      var mult=1,len=0,idx=1,digit;
+      do{if(idx>=buf.length)return;digit=buf[idx++];len+=(digit&0x7f)*mult;mult*=128;}while(digit&0x80);
+      if(buf.length<idx+len)return;
+      var type=buf[0]>>4,body=buf.slice(idx,idx+len);
+      buf=buf.slice(idx+len);
+      mpNetPacket(type,body,gen);
+    }
+  };
+  ws.onclose=function(){clearTimeout(openTimer);if(gen===mp.netGen&&!mp.leaving)mpNetRetry(gen);};
+  ws.onerror=function(){try{ws.close();}catch(e){}};
+}
+function mpNetRetry(gen){
+  if(gen!==mp.netGen||mp.leaving)return;
+  var wasConnected=mp.netConnected;
+  mp.netConnected=false;
+  if(!mp.brokerPinned&&!wasConnected){
+    /* ainda nao achou a sala/servidor: tenta o proximo broker (dono criando
+       ou convidado procurando). Depois de conectar, o broker fica FIXO na
+       sala: reconectar sempre no mesmo, senao os celulares se separam. */
+    if(mp.brokerTried<MP_BROKERS.length-1){
+      mp.brokerTried++;mp.brokerIdx=(mp.brokerIdx+1)%MP_BROKERS.length;
+      mp.status=mp.role==='host'?'CONECTANDO AO SERVICO...':('PROCURANDO A SALA '+mp.code+'...');
+      setTimeout(function(){mpNetConnect(gen);},600);
+      return;
+    }
+    if(state==='mpwait'&&mp.role==='host'){mpFail('NAO CONSEGUI CRIAR A SALA. CONFERE A INTERNET.','');return;}
+    if(state==='mpwait'&&mp.role==='guest'){mpFail('NAO ACHEI ESSA SALA. CONFERE O CODIGO.',mp.code);return;}
+  }
+  if(state==='mpwait'||state==='play'||state==='mpcount'||state==='mpdead'||state==='mpresult')
+    mp.status='CONEXAO CAIU. RECONECTANDO...';
+  setTimeout(function(){mpNetConnect(gen);},1200);
+}
+function mpSwitchBrokerSearch(gen){
+  /* convidado por codigo (sem broker no link): procura a sala nos outros brokers */
+  if(gen!==mp.netGen||mp.leaving||mp.oppPresent||state!=='mpwait')return;
+  if(mp.joinBroker!==null||mp.brokerTried>=MP_BROKERS.length-1)return;
+  mp.brokerTried++;mp.brokerIdx=(mp.brokerIdx+1)%MP_BROKERS.length;mp.brokerPinned=false;
+  mp.status='PROCURANDO A SALA '+mp.code+'...';
+  mp.netGen++;var g2=mp.netGen;
+  try{if(mp.ws)mp.ws.close();}catch(e){}
+  mp.ws=null;mp.netConnected=false;
+  mpNetConnect(g2);
+}
+function mpNetPacket(type,body,gen){
+  if(type===2){ /* CONNACK */
+    if(body[1]!==0){try{mp.ws.close();}catch(e){}return;}
+    mp.netConnected=true;mp.brokerPinned=true; /* sala mora neste broker ate o fim */
+    mp.lastPub=0;mpFlushOut();
+    var sub=mpTopic(mp.role==='host'?'g':'h');
+    mpWsSend(mpPkt(0x82,[0,1].concat(mpEncStr(sub),[0])));
+    mpStartHeartbeat(gen);
+    if(mp.role==='host'){
+      mp.status=mp.oppPresent?('CONECTADO COM '+(mp.oppName||'AMIGO')):'SALA CRIADA! ESPERANDO AMIGO...';
+      mpSendLobby();
+    }else{
+      mp.status=mp.oppPresent?('CONECTADO COM '+(mp.oppName||'AMIGO')):('PROCURANDO A SALA '+mp.code+'...');
+      mpSendHello();
+      if(!mp.oppPresent&&mp.joinBroker===null){
+        if(mp.searchTimer)clearTimeout(mp.searchTimer);
+        mp.searchTimer=setTimeout(function(){mpSwitchBrokerSearch(gen);},5500);
+      }
+    }
+    return;
+  }
+  if(type===3){ /* PUBLISH */
+    var tl=(body[0]<<8)|body[1];
+    var payload='';
+    for(var i=2+tl;i<body.length;i++)payload+=String.fromCharCode(body[i]);
+    var d=null;try{d=JSON.parse(payload);}catch(e){return;}
+    if(d.from===mp.clientId)return;
+    mpOnData(d);
+    return;
+  }
+}
+function mpSendHello(){
+  mpSend({t:'hello',name:mp.name,birdSetting:mp.birdSetting});
+}
+function mpStartHeartbeat(gen){
+  if(mp.heartbeat)clearInterval(mp.heartbeat);
+  if(mp.helloTimer)clearInterval(mp.helloTimer);
+  var tick=0;
+  mp.heartbeat=setInterval(function(){
+    if(gen!==mp.netGen)return;
+    tick++;
+    if(mp.netConnected&&tick%2===0){
+      mpWsSend(new Uint8Array([0xC0,0x00])); /* PINGREQ */
+      if(mp.role==='host'&&state==='mpwait')mpSendLobby(); /* presenca fresca (retido) */
+    }
+    if(mp.netConnected&&mp.oppPresent&&tick%2===0)
+      mpSend({t:'ping',id:++mp.pingSeq,ts:Date.now(),dead:mpDeadSignal(),score:score,state:state},false,true); /* ping sem fila: relogio honesto */
+    /* silencio do oponente: app fechado/travado do outro lado nao prende ninguem */
+    if(mp.oppPresent&&mp.oppLastHeard&&Date.now()-mp.oppLastHeard>8000){
+      if(state==='play'||state==='mpcount'||state==='mpdead')
+        mpOnDisconnect('A CONEXAO COM O OUTRO JOGADOR CAIU.');
+      else if(state==='mpwait'&&mp.role==='host'){
+        mp.oppPresent=false;mp.oppReady=false;mp.oppName='';mp.oppId='';mp.oppLastHeard=0;
+        mp.status='AMIGO SAIU. ESPERANDO AMIGO...';mp.msg='';
+      }else if(state==='mpwait'&&mp.role==='guest')
+        mpFail('A CONEXAO COM A SALA CAIU.',mp.code);
+      else if(state==='mpresult'&&mp.rematch&&!mp.disconnectMsg){
+        mp.disconnectMsg='O OUTRO JOGADOR SAIU DA SALA.';mp.rematch=false;mp.oppRematch=false;
+      }
+    }
+  },1000);
+  if(mp.role==='guest'){
+    mp.helloTimer=setInterval(function(){
+      if(gen!==mp.netGen)return;
+      if(!mp.oppPresent&&state==='mpwait'&&mp.netConnected)mpSendHello();
+    },2000);
+  }
+}
+function mpCleanupNet(){
+  mp.netGen++;
+  mp.outQ=[];mp.outPos=null;mp.outPing=null;mp.outPong=null;mp.outPresence=null;
+  if(mp.pubTimer){clearTimeout(mp.pubTimer);mp.pubTimer=null;}
+  if(mp.connectTimer){clearTimeout(mp.connectTimer);mp.connectTimer=null;}
+  if(mp.heartbeat){clearInterval(mp.heartbeat);mp.heartbeat=null;}
+  if(mp.helloTimer){clearInterval(mp.helloTimer);mp.helloTimer=null;}
+  if(mp.searchTimer){clearTimeout(mp.searchTimer);mp.searchTimer=null;}
+  if(mp.resultTimer){clearTimeout(mp.resultTimer);mp.resultTimer=null;}
+  if(mp.role==='host'&&mp.netConnected){ /* limpa o lobby retido da sala morta */
+    var body=mpEncStr(mpTopic('h'));mpWsSend(mpPkt(0x31,body));
+  }
+  try{if(mp.ws)mp.ws.close();}catch(e){}
+  mp.ws=null;mp.netConnected=false;
+}
+function mpLeave(toTitleAfter){
+  mp.leaving=true;mpSend({t:'bye'},false,true);
+  mpCleanupNet();
+  mp.active=false;mp.oppPresent=false;mp.role=null;mp.ready=false;mp.rematch=false;mp.oppRematch=false;
+  mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.joinCode='';mp.retryCode='';mp.retryBroker=null;mp.msg='';mp.status='';mp.oppId='';
+  mp.session='';mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.joinBroker=null;mp.brokerPinned=false;
+  setTimeout(function(){mp.leaving=false;},300);
+  if(toTitleAfter)toTitle();
+}
+function mpFail(msg,retryCode){
+  var rb=mp.brokerPinned?mp.brokerIdx:mp.joinBroker;
+  mpCleanupNet();mp.active=false;mp.oppPresent=false;mp.role=null;mp.ready=false;mp.oppId='';
+  mp.session='';mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.brokerPinned=false;
+  mp.msg=msg;mp.retryCode=retryCode||'';mp.retryBroker=retryCode?rb:null;
+  if(retryCode)mp.joinCode=retryCode; /* codigo fica visivel no campo, nada de entrar escondido */
+  mp.status='';state='mpmenu';
+}
+function mpLeaveToMenu(){mpLeave(false);mpEnter();}
+function mpOnDisconnect(msg){
+  if(mp.leaving)return;
+  if(state==='play'||state==='mpcount'||state==='mpdead'){
+    mp.disconnectMsg=msg;mp.oppDead=true;
+    if(!mp.resultCounted){mp.resultCounted=true;mp.wins++;}
+    mp.active=true;state='mpresult';mpCleanupNet();mp.oppPresent=false;
+  }else if(state==='mpwait'&&mp.role==='host'){
+    /* convidado saiu: sala continua aberta esperando outro */
+    mp.oppPresent=false;mp.oppReady=false;mp.oppName='';mp.oppId='';
+    mp.status='AMIGO SAIU. ESPERANDO AMIGO...';mp.msg='';
+  }else if(state==='mpwait'||state==='mpresult'){
+    mpFail(msg,mp.role==='guest'?mp.code:'');
+  }
+}
+function mpCreateRoom(){
+  mpCleanupNet();mp.role='host';mp.ready=false;mp.oppReady=false;mp.oppPresent=false;mp.oppName='';mp.oppId='';
+  mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.msg='';mp.retryCode='';
+  mpApplyDrawnSettings(Math.floor(Math.random()*2147483647)); /* sorteio da partida */
+  mp.code=mpCodeGen();mp.brokerIdx=0;mp.brokerTried=0;mp.brokerPinned=false;mp.joinBroker=null;
+  mp.session='s'+Math.random().toString(36).slice(2,10);mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.lastHeard=0;mpResetClock();
+  mp.status='CONECTANDO AO SERVICO...';state='mpwait';
+  mpNetConnect(mp.netGen);
+}
+function mpJoinRoom(code,broker){
+  code=mpExtractCode(code)||code;
+  if(broker===undefined)broker=(mp.retryCode===code&&mp.retryBroker!==null)?mp.retryBroker:mp.joinBroker;
+  mpCleanupNet();mp.role='guest';mp.code=code;mp.joinCode=code;
+  mp.ready=false;mp.oppReady=false;mp.oppPresent=false;mp.oppName='';mp.oppId='';
+  mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.settingsDrawn=false;mp.msg='';mp.retryCode='';mp.retryBroker=null;
+  mp.session='';mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.lastHeard=0;mpResetClock();
+  mp.joinBroker=(broker===null||broker===undefined)?null:broker;
+  mp.brokerIdx=mp.joinBroker===null?0:mp.joinBroker;
+  mp.brokerTried=0;mp.brokerPinned=false;
+  mp.status='CONECTANDO AO SERVICO...';state='mpwait';
+  mpNetConnect(mp.netGen);
+  mp.connectTimer=setTimeout(function(){
+    if(!mp.oppPresent&&state==='mpwait')
+      mpFail('NAO ACHEI ESSA SALA. CONFERE O CODIGO.',code);
+  },mp.joinBroker===null?18000:12000);
+}
+function mpMarkOppDead(oppScore){
+  if(state!=='play'&&state!=='mpdead')return; /* morte so vale dentro da rodada */
+  if(typeof oppScore==='number')mp.oppScore=oppScore;
+  if(!mp.oppDead){mp.oppDead=true;mp.oppDeadAt=Date.now();if(mp.oppVy<0)mp.oppVy=0;}
+  mpCheckRoundEnd(); /* idempotente: qualquer sinal de morte fecha a rodada */
+}
+function mpOnData(d){
+  if(!d||!d.t)return;
+  if(d.t==='full'){if(!d.to||d.to===mp.clientId)mpFail('ESSA SALA JA ESTA CHEIA (2 JOGADORES).',mp.code);return;}
+  /* mensagem de sessao antiga nao mexe na partida atual */
+  if(mp.role==='host'&&mp.session&&d.sid&&d.sid!==mp.session&&d.t!=='hello')return;
+  if(mp.role==='guest'&&mp.session&&d.sid&&d.sid!==mp.session&&(d.t==='flap'||d.t==='sync'||d.t==='dead'||d.t==='ping'||d.t==='start')){mp.diag.dropSession++;return;}
+  /* isolamento por partida: pos/dead/ping so da partida atual; revanche so da
+     partida que acabou; start so fora de partida e com id novo. Sinal de
+     morte atrasado da rodada anterior nunca mata ninguem na revanche. */
+  if(d.t==='flap'||d.t==='sync'||d.t==='dead')mp.diag.posRx++;
+  if(d.t==='flap'||d.t==='sync'||d.t==='dead'){
+    if(!mp.matchId||d.mid!==mp.matchId){mp.diag.posDropped++;mp.diag.dropMid++;return;}
+  }
+  if(d.t==='rematch'&&(state!=='mpresult'||!mp.matchId||d.mid!==mp.matchId))return;
+  if(d.t==='start'){
+    if(state!=='mpwait'&&state!=='mpresult')return;
+    if(!d.mid||d.mid===mp.matchId)return;
+  }
+  if(d.t==='bye'){
+    if(mp.oppId&&d.from&&d.from!==mp.oppId)return;
+    mpOnDisconnect('O OUTRO JOGADOR SAIU DA SALA.');return;
+  }
+  if(d.t==='hello'){
+    if(mp.role!=='host')return;
+    if(mp.oppPresent&&mp.oppId&&d.from&&d.from!==mp.oppId){
+      /* convidado anterior sumiu (app reiniciado): aceita o novo, nao tranca a sala */
+      if(Date.now()-mp.oppLastHeard<=6000){mpSend({t:'full',to:d.from});return;}
+      mp.oppReady=false;mp.oppDead=false;mp.oppRematch=false;
+    }
+    if(d.from&&mp.oppId&&d.from!==mp.oppId)mpResetClock();
+    mp.oppId=d.from||mp.oppId;mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
+    mp.oppName=String(d.name||'AMIGO').slice(0,12);
+    mp.oppBirdSetting=(d.birdSetting==='especial')?0:d.birdSetting;
+    mp.oppPresent=true;mp.msg='';
+    if(state==='mpwait'){mp.status='CONECTADO COM '+mp.oppName;mpSendLobby();}
+    return;
+  }
+  /* daqui pra baixo, so do oponente atual */
+  if(mp.oppId&&d.from&&d.from!==mp.oppId&&d.t!=='lobby'){if(d.t==='flap'||d.t==='sync')mp.diag.dropOpp++;return;}
+  if(d.t==='lobby'){
+    if(mp.role==='guest'){
+      /* sem conferir relogio de parede: celulares com hora diferente nao
+         podem travar a entrada. Lobby retido de sala morta e resolvido pelo
+         silencio (8s sem mensagem -> volta ao menu com TENTAR DE NOVO). */
+      if(d.sid&&mp.session&&d.sid!==mp.session&&state!=='mpwait')return;
+      if(d.sid)mp.session=d.sid;
+    }
+    mp.oppName=String(d.name||mp.oppName||'AMIGO').slice(0,12);
+    mp.oppBirdSetting=(d.birdSetting==='especial')?0:d.birdSetting;
+    mp.oppReady=!!d.ready;mp.oppPresent=true;mp.oppId=d.from||mp.oppId;
+    mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
+    if(mp.role==='guest'&&d.seed!=null&&state==='mpwait'){mpApplyDrawnSettings(d.seed);}
+    if(mp.connectTimer){clearTimeout(mp.connectTimer);mp.connectTimer=null;}
+    if(mp.searchTimer){clearTimeout(mp.searchTimer);mp.searchTimer=null;}
+    if(state==='mpwait'){mp.msg='';mp.status='CONECTADO COM '+mp.oppName;}
+    if(mp.role==='guest'&&state==='mpwait'&&!mp.helloSent){mp.helloSent=true;mpSendHello();}
+    return; /* lobby e presenca, nunca sinal de morte */
+  }
+  mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
+  if(d.t==='ping'){
+    if(d.id)mpSend({t:'pong',id:d.id,ts:d.ts,rts:Date.now()},false,true); /* pong sem fila */
+    if(!mp.matchId||d.mid!==mp.matchId)return; /* ping velho: so relogio */
+    /* morte via ping (reserva, se o evento dead se perder): entra na linha
+       do tempo do replay, nao mata o fantasma na hora */
+    if(d.dead&&!mp.deathScheduled&&(state==='play'||state==='mpdead'))
+      mpGhostEvent({t:'dead',mt:mpMatchTime()-mp.oneWay,score:d.score});
+    return;
+  }
+  if(d.t==='pong'){
+    var nowP=Date.now(),rtt=nowP-(d.ts||nowP);
+    if(rtt>=0&&rtt<3000){
+      /* RTT suavizado com vies p/ o menor (jitter so aumenta); offset do
+         relogio do outro = hora dele ao responder + metade da viagem */
+      mp.rttMin=Math.min(mp.rttMin*1.02+1,rtt); /* minimo recente: jitter so soma */
+      mp.rtt=mp.clockInit?(rtt<mp.rtt?rtt*0.6+mp.rtt*0.4:mp.rtt*0.85+rtt*0.15):rtt;
+      mp.oneWay=Math.max(15,Math.min(300,(mp.rttMin*0.6+mp.rtt*0.4)/2));
+      var off=(d.rts+rtt/2)-nowP;
+      /* offset so aprende forte de amostras rapidas (perto do minimo) */
+      var w=!mp.clockInit?1:(rtt<mp.rttMin+40?0.4:0.05);
+      mp.clockOffset=mp.clockInit?mp.clockOffset*(1-w)+off*w:off;
+      mp.clockInit=true;
+    }
+    return;
+  }
+  if(d.t==='start'){
+    if(d.sid)mp.session=d.sid;
+    var goLocal=Date.now()+3200;
+    if(typeof d.goAt==='number'){
+      goLocal=mp.clockInit?(d.goAt-mp.clockOffset):(Date.now()+3200-mp.oneWay);
+      goLocal=Math.max(Date.now()+2400,Math.min(Date.now()+3800,goLocal));
+    }
+    mpStartMatch(d.seed,d.settings,d.mid,goLocal);return;
+  }
+  if(d.t==='flap'||d.t==='sync'||d.t==='dead'){
+    if(state!=='mpcount'&&state!=='play'&&state!=='mpdead'){mp.diag.dropState++;return;}
+    mpGhostEvent(d); /* entra no buffer; o replay aplica no instante certo */
+    return;
+  }
+  if(d.t==='rematch'){mp.oppRematch=true;mp.roundOver=true;mpMaybeRematch();return;}
+}
+function mpShareLink(){
+  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=10';
+  function done(){mp.msg='LINK COPIADO! MANDA PRO SEU AMIGO.';}
+  if(navigator.share){navigator.share({title:'Flappy Bird Multiplayer',text:'Entra na minha sala: '+mp.code,url:url}).then(done).catch(function(){});}
+  else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){mp.msg='CODIGO DA SALA: '+mp.code;});}
+  else mp.msg='CODIGO DA SALA: '+mp.code;
+}
+function mpNewMatchId(){return 'm'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function mpHostStart(){
+  if(mp.role!=='host'||!mp.oppPresent||!mp.oppReady)return;
+  var mid=mpNewMatchId(),goAt=Date.now()+3200;
+  mp.matchId=mid;
+  mpSend({t:'start',seed:mp.seed,settings:mp.settings,goAt:goAt});
+  mpStartMatch(mp.seed,mp.settings,mid,goAt);
+}
+function mpMaybeRematch(){
+  if(mp.role==='host'&&mp.rematch&&mp.oppRematch){
+    mpApplyDrawnSettings(Math.floor(Math.random()*2147483647)); /* revanche: sorteia de novo */
+    var mid=mpNewMatchId(),goAt=Date.now()+3200;
+    mp.matchId=mid;
+    mpSend({t:'start',seed:mp.seed,settings:mp.settings,goAt:goAt});
+    mpStartMatch(mp.seed,mp.settings,mid,goAt);
+  }
+}
+function mpStartMatch(seed,matchSettings,mid,goAt){
+  if(mid)mp.matchId=mid;
+  mpApplyDrawnSettings(seed); /* modo/cano/fundo sempre da semente: iguais p/ os dois */
+  mp.rng=mulberry32(seed);mp.active=true;mp.disconnectMsg='';
+  runMode=mp.settings.mode||'normal';
+  runSpecial=false; /* versus sem passarinho especial/imune */
+  bird.color=(mp.birdSetting==='aleat')?Math.floor(Math.random()*3):(mp.birdSetting||0);
+  bgMode=mp.settings.bgMode||'day';pipeMode=mp.settings.pipeMode||'verde';
+  document.body.style.background='#ded895';
+  mp.startScore=(runMode==='especial')?50:0; /* fase virtual: dificuldade dos 50+ */
+  score=0;mp.worldScore=mp.startScore;mp.oppScore=0; /* placar normal do 0 */
+  mpResetRoundFlags();
+  mp.oppLastHeard=Date.now();
+  if(mp.resultTimer){clearTimeout(mp.resultTimer);mp.resultTimer=null;}
+  mp.rematch=false;mp.oppRematch=false;mp.ready=false;mp.oppReady=false;
+  nextPipeIdx=0;lastKind='';forceKind=null;
+  resetBird(80,246+extra*0.55);newBest=false;nameAsked=false;sufferT=0;birdOverlap=false;
+  bullets=[];bulletTimer=(runMode==='especial')?130:240;
+  powerT=0;starBlock=null;nextStarAt=25;
+  var p1,p2,p3;
+  if(runMode==='especial'){
+    forceKind='stair';p1=makePipe(393);
+    forceKind='plant';p2=makePipe(674,p1.cols[p1.cols.length-1].gap);
+    forceKind='tilt';p3=makePipe(831,p2.gap);
+  }else{
+    p1=makePipe(393);p2=makePipe(550,p1.gap);p3=makePipe(707,p2.gap);
+  }
+  pipes=[p1,p2,p3];
+  mp.spawnY=bird.y;
+  mp.oppY=bird.y;mp.oppTargetY=bird.y;mp.oppRot=0;mp.oppTargetRot=0;mp.oppVy=0;
+  mp.oppSimY=bird.y;mp.oppSimVy=0;mp.oppSimGrav=0.3;mp.oppSimRot=0;mp.oppSimRotV=0;
+  mp.oppErrY=0;mp.oppErrRot=0;mp.ghostInit=false;mp.posSeq=0;mp.oppSeq=-1;
+  /* buffer do replay: cobre viagem + jitter com folga; usuario aceita ~1s.
+     Dimensionado na largada pelo atraso medido na sala. */
+  mp.bufferMs=Math.max(650,Math.min(1000,Math.round(520+mp.oneWay*1.4)));
+  mp.replayMt=-mp.bufferMs;mp.events=[];mp.seenSeq={};mp.pendingCorr=0;mp.deathScheduled=false;mp.oppFinalScore=null;mp.lastSync=0;
+  paused=false;state='mpcount';mp.countEnd=goAt||(Date.now()+3200);
+  sfx('swoosh');
+}
+function mpCheckRoundEnd(){
+  if(!mp.active||mp.resultCounted)return;
+  if(mp.localDead&&mp.oppDead){
+    mp.resultCounted=true;
+    if(score>mp.oppScore)mp.wins++;else if(score<mp.oppScore)mp.oppWins++;
+    if(mp.resultTimer)clearTimeout(mp.resultTimer);
+    mp.resultTimer=setTimeout(function(){
+      mp.resultTimer=null;
+      if(mp.active&&(state==='mpdead'||state==='play')){mp.roundOver=true;state='mpresult';}
+    },700);
+  }
+}
+
 /* gancho de teste automatizado (não aparece na tela) */
 window.__fb={get state(){return state;},get score(){return score;},get bird(){return bird;},
   get pipes(){return pipes;},get ranking(){return ranking;},get best(){return best;},
   tap:tap,toReady:toReady,toTitle:toTitle,
   setScore:function(n){score=n;},die:die,finishDeath:finishDeath,
   settings:function(){return settings;},get H(){return H;},get groundY(){return groundY;},get bgMode(){return bgMode;},get pipeMode(){return pipeMode;},randomGap:randomGap,
-  get bullets(){return bullets;},forceKind:function(k){forceKind=k;},get runMode(){return runMode;},get runSpecial(){return runSpecial;},get immune(){return immune();},get paused(){return paused;},get buttons(){return buttons;},easeK:easeK,pipeSpeed:pipeSpeed,get starBlock(){return starBlock;},get sufferT(){return sufferT;},get birdOverlap(){return birdOverlap;},get powerT(){return powerT;},get nextStarAt(){return nextStarAt;},setPower:function(sec){powerT=sec*60;},
+  get bullets(){return bullets;},forceKind:function(k){forceKind=k;},mp:mp,makePipe:makePipe,setState:function(v){state=v;},mpCheckRoundEnd:mpCheckRoundEnd,mpEnter:mpEnter,mpStartMatch:mpStartMatch,mpDrawSettings:mpDrawSettings,mpApplyDrawnSettings:mpApplyDrawnSettings,mpCreateRoom:mpCreateRoom,mpJoinRoom:mpJoinRoom,mpExtractCode:mpExtractCode,mpSetBrokers:function(a){MP_BROKERS=a;},mpOnData:mpOnData,mpFail:mpFail,mpLeave:mpLeave,mpMarkOppDead:mpMarkOppDead,mpSend:mpSend,mpGhostEvent:mpGhostEvent,mpGhostReplay:mpGhostReplay,mpSendSync:mpSendSync,mpSendFlap:mpSendFlap,mpMatchTime:mpMatchTime,get runMode(){return runMode;},get runSpecial(){return runSpecial;},get immune(){return immune();},get paused(){return paused;},get buttons(){return buttons;},easeK:easeK,pipeSpeed:pipeSpeed,get starBlock(){return starBlock;},get sufferT(){return sufferT;},get birdOverlap(){return birdOverlap;},get powerT(){return powerT;},get nextStarAt(){return nextStarAt;},setPower:function(sec){powerT=sec*60;},
   spawnBullet:function(y){bullets.push({x:296,y:y||200});},
   get soundsLoaded(){return Object.keys(buffers);} };
 </script>
