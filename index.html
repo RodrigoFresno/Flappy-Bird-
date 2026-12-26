@@ -198,7 +198,9 @@ var starBlock=null,nextStarAt=25,powerT=0,sufferT=0,birdOverlap=false; /* estrel
 var runMode='normal';
 /* FACIL: ajuda total ate 100 pontos, voltando ao normal aos poucos de 100 a 140 */
 function easeK(){if(runMode!=='facil')return 0;if(score<=100)return 1;if(score>=140)return 0;return (140-score)/40;}
-function pipeSpeed(){return (score>=50?2.15:2)*(1-0.18*easeK());}
+/* ESPECIAL: placar comeca no 0, mas a dificuldade ja entra na fase dos 50+ */
+function phaseScore(){return score+(runMode==='especial'?50:0);}
+function pipeSpeed(){return (phaseScore()>=50?2.15:2)*(1-0.18*easeK());}
 var bgMode='day',pipeMode='verde',panelT=0,countShown=0,newBest=false,medalIdx=-1,blinkFx=[],blinkTimer=0,deadTimer=0,nameAsked=false,pendingScore=0;
 var buttons=[];
 function rollAppearance(){
@@ -234,18 +236,18 @@ function randomGap(prev){
 function makePipe(x,prevGap){
   var kind='normal',r=Math.random(),f=1-0.45*easeK(); /* FACIL: especiais menos frequentes */
   if(forceKind){kind=forceKind;forceKind=null;}
-  else if(score>=35){kind=r<0.22*f?'stair':(r<0.38*f?'tilt':(r<0.78*f?'plant':'normal'));}
-  else if(score>=25){kind=r<0.22*f?'stair':(r<0.44*f?'tilt':'normal');}
-  else if(score>=15){kind=r<0.32*f?'stair':'normal';}
+  else if(phaseScore()>=35){kind=r<0.22*f?'stair':(r<0.38*f?'tilt':(r<0.78*f?'plant':'normal'));}
+  else if(phaseScore()>=25){kind=r<0.22*f?'stair':(r<0.44*f?'tilt':'normal');}
+  else if(phaseScore()>=15){kind=r<0.32*f?'stair':'normal';}
   if((kind==='stair'||kind==='tilt')&&kind===lastKind)kind='normal';
   lastKind=kind;
   var gap=randomGap(prevGap),bonus=Math.round(28*easeK()),p={x:x,gap:gap,scored:false,kind:kind,gapH:96+bonus,w:52,angle:-0.42*(1-0.29*easeK()),
-    cols:[{dx:0,gap:gap}],plant:null};
+    cols:[{dx:0,gap:gap,scored:false}],plant:null};
   if(kind==='stair'){
     var dir=Math.random()<0.5?-1:1,lo=152,hi=Math.max(lo+40,groundY-56);
     if(gap+dir*60<lo||gap+dir*60>hi)dir=-dir;
     p.gapH=124+bonus;p.w=176;var step=Math.round(30*(1-0.27*easeK()));
-    p.cols=[{dx:0,gap:gap},{dx:62,gap:gap+dir*step},{dx:124,gap:gap+dir*step*2}];
+    p.cols=[{dx:0,gap:gap,scored:false},{dx:62,gap:gap+dir*step,scored:false},{dx:124,gap:gap+dir*step*2,scored:false}];
   }else if(kind==='tilt'){p.gapH=120+bonus;}
   else if(kind==='plant'){
     p.gapH=118+bonus;
@@ -263,10 +265,10 @@ function plantEmergence(pl){
 function toReady(){
   rollAppearance();resetBird(80,246+extra*0.55);newBest=false;nameAsked=false;
   runMode=settings.mode||'normal';runSpecial=specialBird();sufferT=0;birdOverlap=false;
-  /* ESPECIAL (teste/developer): ja comeca no 50, com todas as fases ativas */
-  score=(runMode==='especial')?50:0;
+  /* ESPECIAL: placar normal do 0 (primeiro cano = 1 ponto), fases todas ativas */
+  score=0;
   bullets=[];bulletTimer=(runMode==='especial')?130:240;lastKind='';
-  powerT=0;starBlock=null;nextStarAt=(runMode==='especial')?50:25;
+  powerT=0;starBlock=null;nextStarAt=25;
   var p1,p2,p3;
   if(runMode==='especial'){
     forceKind='stair';p1=makePipe(393);
@@ -356,8 +358,10 @@ function update(dt){
       var spd=pipeSpeed();
       groundX-=spd*dt;if(groundX<=-24)groundX+=24;
       for(var i=0;i<pipes.length;i++){
-        var p=pipes[i],prev=p.x+p.w/2;p.x-=spd*dt;
-        if(!p.scored&&prev>80&&p.x+p.w/2<=80){p.scored=true;score++;sfx('point');}
+        var p=pipes[i],prevX=p.x;p.x-=spd*dt;
+        /* cada coluna de cano vale 1 ponto (escadinha de 3 = 3 pontos) */
+        for(var ci=0;ci<p.cols.length;ci++){var col=p.cols[ci];
+          if(!col.scored&&prevX+col.dx+26>80&&p.x+col.dx+26<=80){col.scored=true;score++;sfx('point');}}
         if(p.plant){
           p.plant.t+=dt/60*(1-0.25*easeK());p.plant.e=plantEmergence(p.plant);
           var ph=p.plant.t%2.9;
@@ -373,7 +377,7 @@ function update(dt){
         }
       }
       /* balinhas (50+): entram pela direita, velocidade justa, sem som inventado */
-      if(score>=50){
+      if(phaseScore()>=50){
         bulletTimer-=dt;
         if(bulletTimer<=0){
           bulletTimer=(210+Math.random()*110)*(1+0.8*easeK());
