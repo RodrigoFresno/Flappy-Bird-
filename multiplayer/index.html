@@ -216,12 +216,15 @@ var mp={active:false,role:null,peer:null,conn:null,code:'',joinCode:'',name:'',o
   wins:0,oppWins:0,seed:0,rng:null,startScore:0,worldScore:0,localDead:false,resultCounted:false,
   msg:'',settings:{mode:'normal',pipe:'verde',bg:'day',bgMode:'day',pipeMode:'verde'},settingsDrawn:false,
   countEnd:0,lastSend:0,oppPresent:false,leaving:false,connectTimer:null,pendingSala:false,disconnectMsg:'',
-  status:'',retryCode:'',ws:null,brokerIdx:0,netGen:0,netConnected:false,lastHeard:0,heartbeat:null,helloTimer:null,
+  status:'',retryCode:'',retryBroker:null,ws:null,brokerIdx:0,brokerPinned:false,brokerTried:0,joinBroker:null,
+  netGen:0,netConnected:false,lastHeard:0,oppLastHeard:0,heartbeat:null,helloTimer:null,searchTimer:null,resultTimer:null,
+  session:'',oppDeadAt:0,localDeadAt:0,
   clientId:'c'+Math.random().toString(36).slice(2,10),oppId:''};
 mp.name=lsGet('fb_mp_name','')||lsGet('fb_lastname','');
 mp.birdSetting=lsGet('fb_mp_bird',(settings.color==='especial'||settings.color===undefined)?0:settings.color);
 if(mp.birdSetting==='especial')mp.birdSetting=0; /* sem passarinho especial no versus: so cores normais */
-try{var _sala=new URLSearchParams(location.search).get('sala');
+try{var _q=new URLSearchParams(location.search),_sala=_q.get('sala'),_b=_q.get('b');
+  if(_b!==null&&_b!==''&&!isNaN(+_b))mp.joinBroker=Math.max(0,Math.min(2,+_b));
   if(_sala){mp.joinCode=_sala.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);mp.pendingSala=!!mp.joinCode;}}catch(e){}
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 function gameRandom(){return (mp.active&&mp.rng)?mp.rng():Math.random();}
@@ -324,7 +327,7 @@ function die(hitGround){
   if(immune()&&!hitGround)return; /* estrela ou passarinho especial: imune a cano/plantinha/balinha; chao continua matando */
   state='dead';bird.dead=true;flash=1;shake=4;deadTimer=0;sfx('hit');
   if(!hitGround)setTimeout(function(){sfx('die');},260);
-  if(mp.active){mp.localDead=true;state='mpdead';mpSend({t:'dead',score:score});mpSendPos();mpCheckRoundEnd();}
+  if(mp.active){mp.localDead=true;mp.localDeadAt=Date.now();state='mpdead';mpSend({t:'dead',score:score});mpSendPos();mpCheckRoundEnd();}
 }
 function finishDeath(){
   state='panel';panelT=0;countShown=0;blinkFx=[];blinkTimer=0;
@@ -583,8 +586,13 @@ function drawBird(cx,cy,rot){drawBirdSprite(cx,cy,rot,bird.color,specialBird()&&
 function drawGhost(){
   if(!mp.active||!mp.oppPresent)return;
   var bob=(state==='mpcount')?Math.sin((bird.idleA+40)*Math.PI/180)*4:0;
-  drawBirdSprite(bird.x+5,mp.oppY+10+bob,mp.oppRot,mp.oppColor,false,mp.oppWing,0.4,false);
-  ctx.save();ctx.globalAlpha=0.75;ctx.restore();
+  var alpha=0.4;
+  if(mp.oppDead&&mp.oppDeadAt){ /* morto: cai e some, nao fica deitado no chao */
+    var age=(Date.now()-mp.oppDeadAt)/1000;
+    alpha=age<1.1?0.4:Math.max(0,0.4*(1-(age-1.1)/0.9));
+    if(alpha<=0.02)return;
+  }
+  drawBirdSprite(bird.x+5,mp.oppY+10+bob,mp.oppRot,mp.oppColor,false,mp.oppWing,alpha,false);
 }
 function drawBirdSprite(cx,cy,rot,color,special,wing,alpha,powerFlash){
   var name='bird'+color+'_'+wing;
@@ -732,7 +740,15 @@ function draw(){
       text((mp.name||'VOCE').slice(0,10)+'  X  '+(mp.oppName||'...').slice(0,10),W/2,250,10,'#ffffff');
       text('SORTEADO: '+mpSettingLabel('mode')+' · '+mpSettingLabel('pipe')+' · '+mpSettingLabel('bg'),W/2,282,7,'#ffffff');
     }
-    if(state==='mpdead'&&!mp.oppDead)text('ESPERANDO O OUTRO...',W/2,120,9,'#ffffff');
+    if(state==='mpdead'&&!mp.oppDead){
+      drawPanel9(34,84,W-68,112);
+      text('VOCE MORREU',W/2,112,14,'#c0392b');
+      text('ESPERANDO '+(mp.oppName||'AMIGO').slice(0,10)+'...',W/2,140,10,'#543847');
+      text((mp.oppName||'AMIGO').slice(0,10)+': '+mp.oppScore+' PONTOS',W/2,164,9,'#2a7a2a');
+      text('VOCE: '+score+' PONTOS',W/2,184,9,'#543847');
+      mpButton((W-150)/2,206,150,36,'SAIR DA SALA',function(){sfx('swoosh');mpLeave(true);},'#9ee37d','#543847',10);
+    }
+    if(state==='play'&&mp.oppDead)text((mp.oppName||'AMIGO').slice(0,10)+' MORREU! CONTINUA!',W/2,120,9,'#ffffff');
     if(state==='mpresult')drawMpResult();
     if(state==='panel'){
       var gt=Math.min(1,panelT/22),ge=1-Math.pow(1-gt,3);
@@ -855,6 +871,7 @@ window.addEventListener('keydown',function(e){
 });
 document.addEventListener('visibilitychange',function(){
   if(document.hidden&&state==='play'&&!mp.active)paused=true;
+  if(!document.hidden&&mp.active){mpSendPos();mpSend({t:'ping',dead:mp.localDead,score:score,state:state});}
 });
 /* ---------- loop liso: dt limitado, subpassos de no máx. 1 frame ---------- */
 var last=0;
@@ -1028,7 +1045,7 @@ function drawMpResult(){
       mp.rematch=true;sfx('swoosh');mpSend({t:'rematch'});mpMaybeRematch();
     },'#2a9d2a','#ffffff',mp.rematch?10:13);
   }
-  mpButton((W-110)/2,mp.disconnectMsg?404:456,110,36,'SAIR',function(){sfx('swoosh');mpLeave(true);},'#9ee37d','#543847',11);
+  mpButton((W-170)/2,mp.disconnectMsg?404:456,170,36,'MENU MULTIPLAYER',function(){sfx('swoosh');mpLeaveToMenu();},'#9ee37d','#543847',10);
 }
 /* ---- nome / codigo (cartao no estilo do jogo) ---- */
 var mpPromptCb=null,mpPromptCode=false;
@@ -1074,21 +1091,21 @@ function mpEnsureName(cb){
    e a tela ficava travada. Agora as mensagens JSON minusculas passam por um
    broker MQTT publico (relay), que funciona em qualquer rede. Cliente MQTT
    3.1.1 minimo: CONNECT/SUBSCRIBE/PUBLISH QoS0/PING. Topicos por sala:
-   flappy-mp/v2/CODIGO/h (dono->convidado) e /g (convidado->dono). */
+   flappy-mp/v3/CODIGO/h (dono->convidado) e /g (convidado->dono). */
 var MP_BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/'];
 function mpCodeGen(){
   var abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789',c='';
   for(var i=0;i<6;i++)c+=abc[Math.floor(Math.random()*abc.length)];
   return c;
 }
-function mpTopic(dir){return 'flappy-mp/v2/'+String(mp.code||'').toLowerCase()+'/'+dir;}
+function mpTopic(dir){return 'flappy-mp/v3/'+String(mp.code||'').toLowerCase()+'/'+dir;}
 function mpEncLen(n){var o=[];do{var d=n%128;n=Math.floor(n/128);if(n)d|=0x80;o.push(d);}while(n);return o;}
 function mpEncStr(str){var b=[];for(var i=0;i<str.length;i++)b.push(str.charCodeAt(i)&0xff);return [b.length>>8,b.length&255].concat(b);}
 function mpPkt(type,body){return new Uint8Array([type].concat(mpEncLen(body.length),body));}
 function mpWsSend(bytes){try{if(mp.ws&&mp.ws.readyState===1)mp.ws.send(bytes);}catch(e){}}
 function mpSend(obj,retain){
   if(!mp.netConnected)return;
-  obj.from=mp.clientId;
+  obj.from=mp.clientId;if(mp.session)obj.sid=mp.session;
   var payload=JSON.stringify(obj);
   var body=mpEncStr(mpTopic(mp.role==='host'?'h':'g'));
   for(var i=0;i<payload.length;i++)body.push(payload.charCodeAt(i)&0xff);
@@ -1100,7 +1117,7 @@ function mpSendPos(){
     color:bird.color,score:score,dead:mp.localDead});
 }
 function mpLobbyData(){
-  return {t:'lobby',name:mp.name,birdSetting:mp.birdSetting,ready:mp.ready,ts:Date.now(),
+  return {t:'lobby',name:mp.name,birdSetting:mp.birdSetting,ready:mp.ready,ts:Date.now(),dead:mp.localDead,score:score,
     settings:mp.role==='host'?mp.settings:null,seed:mp.role==='host'?mp.seed:null};
 }
 function mpSendLobby(){mpSend(mpLobbyData(),mp.role==='host'); /* dono: retido, convidado que chega depois recebe */}
@@ -1111,7 +1128,7 @@ function mpNetConnect(gen){
   try{ws=new WebSocket(url,'mqtt');}catch(e){mpNetRetry(gen);return;}
   ws.binaryType='arraybuffer';mp.ws=ws;mp.netConnected=false;
   var buf=new Uint8Array(0),opened=false;
-  var openTimer=setTimeout(function(){if(!opened){try{ws.close();}catch(e){}}},7000);
+  var openTimer=setTimeout(function(){if(!opened){try{ws.close();}catch(e){}}},5000);
   ws.onopen=function(){
     opened=true;clearTimeout(openTimer);
     var cid='flappy-'+mp.clientId+'-'+Math.floor(Math.random()*99999);
@@ -1135,15 +1152,40 @@ function mpNetConnect(gen){
 }
 function mpNetRetry(gen){
   if(gen!==mp.netGen||mp.leaving)return;
-  mp.netConnected=false;mp.brokerIdx++;
+  var wasConnected=mp.netConnected;
+  mp.netConnected=false;
+  if(!mp.brokerPinned&&!wasConnected){
+    /* ainda nao achou a sala/servidor: tenta o proximo broker (dono criando
+       ou convidado procurando). Depois de conectar, o broker fica FIXO na
+       sala: reconectar sempre no mesmo, senao os celulares se separam. */
+    if(mp.brokerTried<MP_BROKERS.length-1){
+      mp.brokerTried++;mp.brokerIdx=(mp.brokerIdx+1)%MP_BROKERS.length;
+      mp.status=mp.role==='host'?'CONECTANDO AO SERVICO...':('PROCURANDO A SALA '+mp.code+'...');
+      setTimeout(function(){mpNetConnect(gen);},600);
+      return;
+    }
+    if(state==='mpwait'&&mp.role==='host'){mpFail('NAO CONSEGUI CRIAR A SALA. CONFERE A INTERNET.','');return;}
+    if(state==='mpwait'&&mp.role==='guest'){mpFail('NAO ACHEI ESSA SALA. CONFERE O CODIGO.',mp.code);return;}
+  }
   if(state==='mpwait'||state==='play'||state==='mpcount'||state==='mpdead'||state==='mpresult')
     mp.status='CONEXAO CAIU. RECONECTANDO...';
   setTimeout(function(){mpNetConnect(gen);},1200);
 }
+function mpSwitchBrokerSearch(gen){
+  /* convidado por codigo (sem broker no link): procura a sala nos outros brokers */
+  if(gen!==mp.netGen||mp.leaving||mp.oppPresent||state!=='mpwait')return;
+  if(mp.joinBroker!==null||mp.brokerTried>=MP_BROKERS.length-1)return;
+  mp.brokerTried++;mp.brokerIdx=(mp.brokerIdx+1)%MP_BROKERS.length;mp.brokerPinned=false;
+  mp.status='PROCURANDO A SALA '+mp.code+'...';
+  mp.netGen++;var g2=mp.netGen;
+  try{if(mp.ws)mp.ws.close();}catch(e){}
+  mp.ws=null;mp.netConnected=false;
+  mpNetConnect(g2);
+}
 function mpNetPacket(type,body,gen){
   if(type===2){ /* CONNACK */
     if(body[1]!==0){try{mp.ws.close();}catch(e){}return;}
-    mp.netConnected=true;
+    mp.netConnected=true;mp.brokerPinned=true; /* sala mora neste broker ate o fim */
     var sub=mpTopic(mp.role==='host'?'g':'h');
     mpWsSend(mpPkt(0x82,[0,1].concat(mpEncStr(sub),[0])));
     mpStartHeartbeat(gen);
@@ -1153,6 +1195,10 @@ function mpNetPacket(type,body,gen){
     }else{
       mp.status=mp.oppPresent?('CONECTADO COM '+(mp.oppName||'AMIGO')):('PROCURANDO A SALA '+mp.code+'...');
       mpSendHello();
+      if(!mp.oppPresent&&mp.joinBroker===null){
+        if(mp.searchTimer)clearTimeout(mp.searchTimer);
+        mp.searchTimer=setTimeout(function(){mpSwitchBrokerSearch(gen);},5500);
+      }
     }
     return;
   }
@@ -1162,7 +1208,6 @@ function mpNetPacket(type,body,gen){
     for(var i=2+tl;i<body.length;i++)payload+=String.fromCharCode(body[i]);
     var d=null;try{d=JSON.parse(payload);}catch(e){return;}
     if(d.from===mp.clientId)return;
-    mp.lastHeard=Date.now();
     mpOnData(d);
     return;
   }
@@ -1173,19 +1218,33 @@ function mpSendHello(){
 function mpStartHeartbeat(gen){
   if(mp.heartbeat)clearInterval(mp.heartbeat);
   if(mp.helloTimer)clearInterval(mp.helloTimer);
+  var tick=0;
   mp.heartbeat=setInterval(function(){
-    if(gen!==mp.netGen||!mp.netConnected)return;
-    mpWsSend(new Uint8Array([0xC0,0x00])); /* PINGREQ */
-    if(mp.role==='host'&&state==='mpwait')mpSendLobby(); /* presenca fresca (retido) */
-    else mpSend({t:'ping'});
-    if(mp.oppPresent&&mp.lastHeard&&Date.now()-mp.lastHeard>12000&&
-       (state==='mpwait'||state==='play'||state==='mpcount'||state==='mpdead'))
-      mpOnDisconnect('A CONEXAO COM O OUTRO JOGADOR CAIU.');
-  },3000);
+    if(gen!==mp.netGen)return;
+    tick++;
+    if(mp.netConnected&&tick%2===0){
+      mpWsSend(new Uint8Array([0xC0,0x00])); /* PINGREQ */
+      if(mp.role==='host'&&state==='mpwait')mpSendLobby(); /* presenca fresca (retido) */
+      else mpSend({t:'ping',dead:mp.localDead,score:score,state:state});
+    }
+    /* silencio do oponente: app fechado/travado do outro lado nao prende ninguem */
+    if(mp.oppPresent&&mp.oppLastHeard&&Date.now()-mp.oppLastHeard>8000){
+      if(state==='play'||state==='mpcount'||state==='mpdead')
+        mpOnDisconnect('A CONEXAO COM O OUTRO JOGADOR CAIU.');
+      else if(state==='mpwait'&&mp.role==='host'){
+        mp.oppPresent=false;mp.oppReady=false;mp.oppName='';mp.oppId='';mp.oppLastHeard=0;
+        mp.status='AMIGO SAIU. ESPERANDO AMIGO...';mp.msg='';
+      }else if(state==='mpwait'&&mp.role==='guest')
+        mpFail('A CONEXAO COM A SALA CAIU.',mp.code);
+      else if(state==='mpresult'&&mp.rematch&&!mp.disconnectMsg){
+        mp.disconnectMsg='O OUTRO JOGADOR SAIU DA SALA.';mp.rematch=false;mp.oppRematch=false;
+      }
+    }
+  },1000);
   if(mp.role==='guest'){
     mp.helloTimer=setInterval(function(){
       if(gen!==mp.netGen)return;
-      if(!mp.oppPresent&&state==='mpwait')mpSendHello();
+      if(!mp.oppPresent&&state==='mpwait'&&mp.netConnected)mpSendHello();
     },2000);
   }
 }
@@ -1194,6 +1253,8 @@ function mpCleanupNet(){
   if(mp.connectTimer){clearTimeout(mp.connectTimer);mp.connectTimer=null;}
   if(mp.heartbeat){clearInterval(mp.heartbeat);mp.heartbeat=null;}
   if(mp.helloTimer){clearInterval(mp.helloTimer);mp.helloTimer=null;}
+  if(mp.searchTimer){clearTimeout(mp.searchTimer);mp.searchTimer=null;}
+  if(mp.resultTimer){clearTimeout(mp.resultTimer);mp.resultTimer=null;}
   if(mp.role==='host'&&mp.netConnected){ /* limpa o lobby retido da sala morta */
     var body=mpEncStr(mpTopic('h'));mpWsSend(mpPkt(0x31,body));
   }
@@ -1204,16 +1265,20 @@ function mpLeave(toTitleAfter){
   mp.leaving=true;mpSend({t:'bye'});
   mpCleanupNet();
   mp.active=false;mp.oppPresent=false;mp.role=null;mp.ready=false;mp.rematch=false;mp.oppRematch=false;
-  mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.joinCode='';mp.retryCode='';mp.msg='';mp.status='';mp.oppId='';
+  mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.joinCode='';mp.retryCode='';mp.retryBroker=null;mp.msg='';mp.status='';mp.oppId='';
+  mp.session='';mp.oppLastHeard=0;mp.joinBroker=null;mp.brokerPinned=false;
   setTimeout(function(){mp.leaving=false;},300);
   if(toTitleAfter)toTitle();
 }
 function mpFail(msg,retryCode){
+  var rb=mp.brokerPinned?mp.brokerIdx:mp.joinBroker;
   mpCleanupNet();mp.active=false;mp.oppPresent=false;mp.role=null;mp.ready=false;mp.oppId='';
-  mp.msg=msg;mp.retryCode=retryCode||'';
+  mp.session='';mp.oppLastHeard=0;mp.brokerPinned=false;
+  mp.msg=msg;mp.retryCode=retryCode||'';mp.retryBroker=retryCode?rb:null;
   if(retryCode)mp.joinCode=retryCode; /* codigo fica visivel no campo, nada de entrar escondido */
   mp.status='';state='mpmenu';
 }
+function mpLeaveToMenu(){mpLeave(false);mpEnter();}
 function mpOnDisconnect(msg){
   if(mp.leaving)return;
   if(state==='play'||state==='mpcount'||state==='mpdead'){
@@ -1232,64 +1297,91 @@ function mpCreateRoom(){
   mpCleanupNet();mp.role='host';mp.ready=false;mp.oppReady=false;mp.oppPresent=false;mp.oppName='';mp.oppId='';
   mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.msg='';mp.retryCode='';
   mpApplyDrawnSettings(Math.floor(Math.random()*2147483647)); /* sorteio da partida */
-  mp.code=mpCodeGen();mp.brokerIdx=0;mp.lastHeard=0;
+  mp.code=mpCodeGen();mp.brokerIdx=0;mp.brokerTried=0;mp.brokerPinned=false;mp.joinBroker=null;
+  mp.session='s'+Math.random().toString(36).slice(2,10);mp.oppLastHeard=0;mp.lastHeard=0;
   mp.status='CONECTANDO AO SERVICO...';state='mpwait';
   mpNetConnect(mp.netGen);
 }
-function mpJoinRoom(code){
+function mpJoinRoom(code,broker){
   code=mpExtractCode(code)||code;
+  if(broker===undefined)broker=(mp.retryCode===code&&mp.retryBroker!==null)?mp.retryBroker:mp.joinBroker;
   mpCleanupNet();mp.role='guest';mp.code=code;mp.joinCode=code;
   mp.ready=false;mp.oppReady=false;mp.oppPresent=false;mp.oppName='';mp.oppId='';
-  mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.settingsDrawn=false;mp.msg='';mp.retryCode='';
-  mp.brokerIdx=0;mp.lastHeard=0;
+  mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.settingsDrawn=false;mp.msg='';mp.retryCode='';mp.retryBroker=null;
+  mp.session='';mp.oppLastHeard=0;mp.lastHeard=0;
+  mp.joinBroker=(broker===null||broker===undefined)?null:broker;
+  mp.brokerIdx=mp.joinBroker===null?0:mp.joinBroker;
+  mp.brokerTried=0;mp.brokerPinned=false;
   mp.status='CONECTANDO AO SERVICO...';state='mpwait';
   mpNetConnect(mp.netGen);
   mp.connectTimer=setTimeout(function(){
     if(!mp.oppPresent&&state==='mpwait')
       mpFail('NAO ACHEI ESSA SALA. CONFERE O CODIGO.',code);
-  },12000);
+  },mp.joinBroker===null?18000:12000);
+}
+function mpMarkOppDead(oppScore){
+  if(typeof oppScore==='number')mp.oppScore=oppScore;
+  if(!mp.oppDead){mp.oppDead=true;mp.oppDeadAt=Date.now();if(mp.oppVy<0)mp.oppVy=0;}
+  mpCheckRoundEnd(); /* idempotente: qualquer sinal de morte fecha a rodada */
 }
 function mpOnData(d){
   if(!d||!d.t)return;
-  if(d.t==='ping')return;
   if(d.t==='full'){if(!d.to||d.to===mp.clientId)mpFail('ESSA SALA JA ESTA CHEIA (2 JOGADORES).',mp.code);return;}
-  if(d.t==='bye'){mpOnDisconnect('O OUTRO JOGADOR SAIU DA SALA.');return;}
+  /* mensagem de sessao antiga nao mexe na partida atual */
+  if(mp.role==='host'&&mp.session&&d.sid&&d.sid!==mp.session&&d.t!=='hello')return;
+  if(mp.role==='guest'&&mp.session&&d.sid&&d.sid!==mp.session&&(d.t==='pos'||d.t==='dead'||d.t==='ping'||d.t==='start'))return;
+  if(d.t==='bye'){
+    if(mp.oppId&&d.from&&d.from!==mp.oppId)return;
+    mpOnDisconnect('O OUTRO JOGADOR SAIU DA SALA.');return;
+  }
   if(d.t==='hello'){
     if(mp.role!=='host')return;
-    if(mp.oppPresent&&mp.oppId&&d.from&&d.from!==mp.oppId){mpSend({t:'full',to:d.from});return;}
-    mp.oppId=d.from||mp.oppId;
+    if(mp.oppPresent&&mp.oppId&&d.from&&d.from!==mp.oppId){
+      /* convidado anterior sumiu (app reiniciado): aceita o novo, nao tranca a sala */
+      if(Date.now()-mp.oppLastHeard<=6000){mpSend({t:'full',to:d.from});return;}
+      mp.oppReady=false;mp.oppDead=false;mp.oppRematch=false;
+    }
+    mp.oppId=d.from||mp.oppId;mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
     mp.oppName=String(d.name||'AMIGO').slice(0,12);
     mp.oppBirdSetting=(d.birdSetting==='especial')?0:d.birdSetting;
     mp.oppPresent=true;mp.msg='';
-    mp.status='CONECTADO COM '+mp.oppName;
+    if(state==='mpwait')mp.status='CONECTADO COM '+mp.oppName;
     mpSendLobby();return;
   }
+  /* daqui pra baixo, so do oponente atual */
+  if(mp.oppId&&d.from&&d.from!==mp.oppId&&d.t!=='lobby')return;
   if(d.t==='lobby'){
+    if(mp.role==='guest'){
+      if(d.ts&&Date.now()-d.ts>10000&&!mp.oppPresent)return; /* lobby retido de sala morta */
+      if(d.sid&&mp.session&&d.sid!==mp.session&&state!=='mpwait')return;
+      if(d.sid)mp.session=d.sid;
+    }
     mp.oppName=String(d.name||mp.oppName||'AMIGO').slice(0,12);
     mp.oppBirdSetting=(d.birdSetting==='especial')?0:d.birdSetting;
-    if(mp.role==='guest'&&!mp.oppPresent&&d.ts&&Date.now()-d.ts>15000)return; /* lobby retido de sala morta */
     mp.oppReady=!!d.ready;mp.oppPresent=true;mp.oppId=d.from||mp.oppId;
+    mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
     if(mp.role==='guest'&&d.seed!=null){mpApplyDrawnSettings(d.seed);}
     if(mp.connectTimer){clearTimeout(mp.connectTimer);mp.connectTimer=null;}
+    if(mp.searchTimer){clearTimeout(mp.searchTimer);mp.searchTimer=null;}
     if(state==='mpwait'){mp.msg='';mp.status='CONECTADO COM '+mp.oppName;}
     if(mp.role==='guest')mpSendHello();
+    if(d.dead)mpMarkOppDead(d.score);
     return;
   }
-  if(d.t==='start'){mpStartMatch(d.seed,d.settings);return;}
+  mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
+  if(d.t==='ping'){if(d.dead)mpMarkOppDead(d.score);else if(typeof d.score==='number'&&(state==='play'||state==='mpdead'))mp.oppScore=d.score;return;}
+  if(d.t==='start'){if(d.sid)mp.session=d.sid;mpStartMatch(d.seed,d.settings);return;}
   if(d.t==='pos'){
     mp.oppTargetY=d.y;mp.oppTargetRot=d.rot;mp.oppWing=d.wing||1;
     mp.oppColor=(d.color>=0&&d.color<=2)?d.color:0; /* fantasma sempre cor normal */
-    mp.oppScore=d.score;if(d.dead&&!mp.oppDead){mp.oppDead=true;mp.oppVy=0;}
+    if(d.dead)mpMarkOppDead(d.score);else mp.oppScore=d.score;
     return;
   }
-  if(d.t==='dead'){
-    mp.oppScore=d.score;if(!mp.oppDead){mp.oppDead=true;mp.oppVy=0;}
-    mpCheckRoundEnd();return;
-  }
+  if(d.t==='dead'){mpMarkOppDead(d.score);return;}
   if(d.t==='rematch'){mp.oppRematch=true;mpMaybeRematch();return;}
 }
 function mpShareLink(){
-  var url=location.origin+location.pathname+'?sala='+mp.code+'&v=2';
+  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=3';
   function done(){mp.msg='LINK COPIADO! MANDA PRO SEU AMIGO.';}
   if(navigator.share){navigator.share({title:'Flappy Bird Multiplayer',text:'Entra na minha sala: '+mp.code,url:url}).then(done).catch(function(){});}
   else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){mp.msg='CODIGO DA SALA: '+mp.code;});}
@@ -1318,6 +1410,8 @@ function mpStartMatch(seed,matchSettings){
   mp.startScore=(runMode==='especial')?50:0;
   score=mp.startScore;mp.worldScore=mp.startScore;mp.oppScore=mp.startScore;
   mp.localDead=false;mp.oppDead=false;mp.resultCounted=false;
+  mp.localDeadAt=0;mp.oppDeadAt=0;mp.oppLastHeard=Date.now();
+  if(mp.resultTimer){clearTimeout(mp.resultTimer);mp.resultTimer=null;}
   mp.rematch=false;mp.oppRematch=false;mp.ready=false;mp.oppReady=false;
   nextPipeIdx=0;lastKind='';forceKind=null;
   resetBird(80,246+extra*0.55);newBest=false;nameAsked=false;sufferT=0;birdOverlap=false;
@@ -1341,7 +1435,11 @@ function mpCheckRoundEnd(){
   if(mp.localDead&&mp.oppDead){
     mp.resultCounted=true;
     if(score>mp.oppScore)mp.wins++;else if(score<mp.oppScore)mp.oppWins++;
-    setTimeout(function(){if(mp.active&&(state==='mpdead'||state==='play'))state='mpresult';},1000);
+    if(mp.resultTimer)clearTimeout(mp.resultTimer);
+    mp.resultTimer=setTimeout(function(){
+      mp.resultTimer=null;
+      if(mp.active&&(state==='mpdead'||state==='play'))state='mpresult';
+    },700);
   }
 }
 
@@ -1351,7 +1449,7 @@ window.__fb={get state(){return state;},get score(){return score;},get bird(){re
   tap:tap,toReady:toReady,toTitle:toTitle,
   setScore:function(n){score=n;},die:die,finishDeath:finishDeath,
   settings:function(){return settings;},get H(){return H;},get groundY(){return groundY;},get bgMode(){return bgMode;},get pipeMode(){return pipeMode;},randomGap:randomGap,
-  get bullets(){return bullets;},forceKind:function(k){forceKind=k;},mp:mp,makePipe:makePipe,setState:function(v){state=v;},mpCheckRoundEnd:mpCheckRoundEnd,mpEnter:mpEnter,mpStartMatch:mpStartMatch,mpDrawSettings:mpDrawSettings,mpApplyDrawnSettings:mpApplyDrawnSettings,mpCreateRoom:mpCreateRoom,mpJoinRoom:mpJoinRoom,mpExtractCode:mpExtractCode,mpSetBrokers:function(a){MP_BROKERS=a;},mpOnData:mpOnData,mpFail:mpFail,mpLeave:mpLeave,get runMode(){return runMode;},get runSpecial(){return runSpecial;},get immune(){return immune();},get paused(){return paused;},get buttons(){return buttons;},easeK:easeK,pipeSpeed:pipeSpeed,get starBlock(){return starBlock;},get sufferT(){return sufferT;},get birdOverlap(){return birdOverlap;},get powerT(){return powerT;},get nextStarAt(){return nextStarAt;},setPower:function(sec){powerT=sec*60;},
+  get bullets(){return bullets;},forceKind:function(k){forceKind=k;},mp:mp,makePipe:makePipe,setState:function(v){state=v;},mpCheckRoundEnd:mpCheckRoundEnd,mpEnter:mpEnter,mpStartMatch:mpStartMatch,mpDrawSettings:mpDrawSettings,mpApplyDrawnSettings:mpApplyDrawnSettings,mpCreateRoom:mpCreateRoom,mpJoinRoom:mpJoinRoom,mpExtractCode:mpExtractCode,mpSetBrokers:function(a){MP_BROKERS=a;},mpOnData:mpOnData,mpFail:mpFail,mpLeave:mpLeave,mpMarkOppDead:mpMarkOppDead,mpSend:mpSend,get runMode(){return runMode;},get runSpecial(){return runSpecial;},get immune(){return immune();},get paused(){return paused;},get buttons(){return buttons;},easeK:easeK,pipeSpeed:pipeSpeed,get starBlock(){return starBlock;},get sufferT(){return sufferT;},get birdOverlap(){return birdOverlap;},get powerT(){return powerT;},get nextStarAt(){return nextStarAt;},setPower:function(sec){powerT=sec*60;},
   spawnBullet:function(y){bullets.push({x:296,y:y||200});},
   get soundsLoaded(){return Object.keys(buffers);} };
 </script>
