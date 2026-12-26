@@ -220,7 +220,7 @@ var mp={active:false,role:null,peer:null,conn:null,code:'',joinCode:'',name:'',o
   countEnd:0,lastSend:0,oppPresent:false,leaving:false,connectTimer:null,pendingSala:false,disconnectMsg:'',
   status:'',retryCode:'',retryBroker:null,ws:null,brokerIdx:0,brokerPinned:false,brokerTried:0,joinBroker:null,
   netGen:0,netConnected:false,lastHeard:0,oppLastHeard:0,heartbeat:null,helloTimer:null,searchTimer:null,resultTimer:null,
-  session:'',oppDeadAt:0,localDeadAt:0,
+  session:'',matchId:'',roundOver:false,spawnY:308,oppStarted:false,pendingPos:null,oppDeadAt:0,localDeadAt:0,
   clientId:'c'+Math.random().toString(36).slice(2,10),oppId:''};
 mp.name=lsGet('fb_mp_name','')||lsGet('fb_lastname','');
 mp.birdSetting=lsGet('fb_mp_bird',(settings.color==='especial'||settings.color===undefined)?0:settings.color);
@@ -390,8 +390,12 @@ function update(dt){
   if(mp.active){ /* fantasma v4: dead-reckoning com a fisica exata entre updates.
        A posicao recebida e extrapolada pelo atraso estimado e o erro residual
        e dissolvido em ~100ms: sem lag de interpolacao e sem tranco. */
-    if(state==='play'||state==='mpdead'||state==='mpresult'){
-      mpGhostStep(mp,dt);
+    if(state==='mpcount'){ /* contagem: fantasma pairando no spawn, sem gravidade/morte */
+      mp.oppY=mp.spawnY;mp.oppRot=0;mp.oppSimY=mp.spawnY;mp.oppSimVy=0;mp.oppSimRot=0;mp.oppSimRotV=0;
+      mp.oppErrY=0;mp.oppErrRot=0;
+    }else if(state==='play'||state==='mpdead'||state==='mpresult'){
+      if(mp.oppStarted||mp.oppDead)mpGhostStep(mp,dt);
+      else{mp.oppY=mp.spawnY;mp.oppRot=0;mp.oppSimY=mp.spawnY;mp.oppSimVy=0;mp.oppSimRot=0;mp.oppSimRotV=0;}
       var decay=Math.pow(0.5,dt*16.667/90); /* meia-vida do erro: 90ms */
       mp.oppErrY*=decay;mp.oppErrRot*=decay;
       if(Math.abs(mp.oppErrY)<0.05)mp.oppErrY=0;
@@ -404,7 +408,7 @@ function update(dt){
   if(state==='mpcount'){
     groundX-=2*dt;if(groundX<=-24)groundX+=24;
     bird.idleA=(bird.idleA+8*dt)%360;bird.bob=Math.sin(bird.idleA*Math.PI/180)*4;
-    if(Date.now()>=mp.countEnd){state='play';flap();}
+    if(Date.now()>=mp.countEnd){state='play';flap();if(mp.pendingPos){var pp=mp.pendingPos;mp.pendingPos=null;mp.oppStarted=true;mpGhostApply(pp);}}
     return;
   }
   if(state==='title'||state==='ready'||state==='ranking'||state==='options'||state==='mpmenu'||state==='mpwait'||state==='mpresult'){
@@ -881,7 +885,7 @@ window.addEventListener('keydown',function(e){
 });
 document.addEventListener('visibilitychange',function(){
   if(document.hidden&&state==='play'&&!mp.active)paused=true;
-  if(!document.hidden&&mp.active){mpSendPos();mpSend({t:'ping',dead:mp.localDead,score:score,state:state});}
+  if(!document.hidden&&mp.active){mpSendPos();mpSend({t:'ping',dead:mpDeadSignal(),score:score,state:state});}
 });
 /* ---------- loop liso: dt limitado, subpassos de no máx. 1 frame ---------- */
 var last=0;
@@ -937,8 +941,13 @@ function mpBirdRow(cy){
       mp.birdSetting=v;lsSet('fb_mp_bird',v);sfx('swoosh');mpSendLobby();}});})(items[i][1],ix);
   }
 }
+function mpResetRoundFlags(){
+  mp.localDead=false;mp.oppDead=false;mp.localDeadAt=0;mp.oppDeadAt=0;
+  mp.resultCounted=false;mp.roundOver=false;mp.oppStarted=false;mp.pendingPos=null;mp.ghostInit=false;
+}
+function mpDeadSignal(){return !!(mp.localDead&&!mp.roundOver&&(state==='play'||state==='mpdead'));}
 function mpEnter(){
-  mp.active=false;mp.msg='';window.__mpLockH=true;resize();
+  mp.active=false;mp.msg='';mpResetRoundFlags();mp.matchId='';window.__mpLockH=true;resize();
   rollAppearance();resetBird(120,218+extra*0.62);state='mpmenu';paused=false;
 }
 function mpExitToTitle(){mpLeave(true);}
@@ -1051,9 +1060,9 @@ function drawMpResult(){
   text((mp.oppName||'...').slice(0,10),W/2,352,11,'#543847');
   text('VITORIAS '+mp.wins+' - '+mp.oppWins,W/2,382,9,'#8a7a5a');
   if(!mp.disconnectMsg){
-    mpButton(54,404,W-108,42,mp.rematch?(mp.oppRematch?'COMECANDO...':'ESPERANDO REVANCHE'):'REVANCHE',function(){
-      mp.rematch=true;sfx('swoosh');mpSend({t:'rematch'});mpMaybeRematch();
-    },'#2a9d2a','#ffffff',mp.rematch?10:13);
+    mpButton(44,404,W-88,42,mp.rematch?(mp.oppRematch?'COMECANDO...':'ESPERANDO REVANCHE'):'REVANCHE',function(){
+      mp.rematch=true;mp.roundOver=true;sfx('swoosh');mpSend({t:'rematch'});mpMaybeRematch();
+    },'#2a9d2a','#ffffff',mp.rematch?8:13);
   }
   mpButton((W-170)/2,mp.disconnectMsg?404:456,170,36,'MENU MULTIPLAYER',function(){sfx('swoosh');mpLeaveToMenu();},'#9ee37d','#543847',10);
 }
@@ -1101,21 +1110,21 @@ function mpEnsureName(cb){
    e a tela ficava travada. Agora as mensagens JSON minusculas passam por um
    broker MQTT publico (relay), que funciona em qualquer rede. Cliente MQTT
    3.1.1 minimo: CONNECT/SUBSCRIBE/PUBLISH QoS0/PING. Topicos por sala:
-   flappy-mp/v4/CODIGO/h (dono->convidado) e /g (convidado->dono). */
+   flappy-mp/v5/CODIGO/h (dono->convidado) e /g (convidado->dono). */
 var MP_BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/'];
 function mpCodeGen(){
   var abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789',c='';
   for(var i=0;i<6;i++)c+=abc[Math.floor(Math.random()*abc.length)];
   return c;
 }
-function mpTopic(dir){return 'flappy-mp/v4/'+String(mp.code||'').toLowerCase()+'/'+dir;}
+function mpTopic(dir){return 'flappy-mp/v5/'+String(mp.code||'').toLowerCase()+'/'+dir;}
 function mpEncLen(n){var o=[];do{var d=n%128;n=Math.floor(n/128);if(n)d|=0x80;o.push(d);}while(n);return o;}
 function mpEncStr(str){var b=[];for(var i=0;i<str.length;i++)b.push(str.charCodeAt(i)&0xff);return [b.length>>8,b.length&255].concat(b);}
 function mpPkt(type,body){return new Uint8Array([type].concat(mpEncLen(body.length),body));}
 function mpWsSend(bytes){try{if(mp.ws&&mp.ws.readyState===1)mp.ws.send(bytes);}catch(e){}}
 function mpSend(obj,retain){
   if(!mp.netConnected)return;
-  obj.from=mp.clientId;if(mp.session)obj.sid=mp.session;
+  obj.from=mp.clientId;if(mp.session)obj.sid=mp.session;obj.mid=mp.matchId||'';
   var payload=JSON.stringify(obj);
   var body=mpEncStr(mpTopic(mp.role==='host'?'h':'g'));
   for(var i=0;i<payload.length;i++)body.push(payload.charCodeAt(i)&0xff);
@@ -1127,7 +1136,7 @@ function mpSendPos(flapEv){
   mpSend({t:'pos',q:++mp.posSeq,ts:mp.lastSend,rd:mp.seed,
     y:Math.round(bird.y*10)/10,vy:Math.round(bird.vy*100)/100,g:bird.grav,
     rot:Math.round(bird.rot*10)/10,rv:Math.round(bird.rotV*100)/100,
-    wing:bird.wing||1,color:bird.color,score:score,dead:mp.localDead,flap:!!flapEv});
+    wing:bird.wing||1,color:bird.color,score:score,dead:mpDeadSignal(),flap:!!flapEv});
 }
 /* fisica exata do passarinho (mesmas constantes do update local), em passos
    de 1/60: usada p/ simular o fantasma entre updates e extrapolar a posicao
@@ -1177,7 +1186,7 @@ function mpGhostApply(d){
   mp.oppY=mp.oppSimY+mp.oppErrY;mp.oppRot=mp.oppSimRot+mp.oppErrRot;
 }
 function mpLobbyData(){
-  return {t:'lobby',name:mp.name,birdSetting:mp.birdSetting,ready:mp.ready,ts:Date.now(),dead:mp.localDead,score:score,
+  return {t:'lobby',name:mp.name,birdSetting:mp.birdSetting,ready:mp.ready,ts:Date.now(),dead:false,score:score,
     settings:mp.role==='host'?mp.settings:null,seed:mp.role==='host'?mp.seed:null};
 }
 function mpSendLobby(){mpSend(mpLobbyData(),mp.role==='host'); /* dono: retido, convidado que chega depois recebe */}
@@ -1287,7 +1296,7 @@ function mpStartHeartbeat(gen){
       if(mp.role==='host'&&state==='mpwait')mpSendLobby(); /* presenca fresca (retido) */
     }
     if(mp.netConnected&&mp.oppPresent)
-      mpSend({t:'ping',id:++mp.pingSeq,ts:Date.now(),dead:mp.localDead,score:score,state:state});
+      mpSend({t:'ping',id:++mp.pingSeq,ts:Date.now(),dead:mpDeadSignal(),score:score,state:state});
     /* silencio do oponente: app fechado/travado do outro lado nao prende ninguem */
     if(mp.oppPresent&&mp.oppLastHeard&&Date.now()-mp.oppLastHeard>8000){
       if(state==='play'||state==='mpcount'||state==='mpdead')
@@ -1327,14 +1336,14 @@ function mpLeave(toTitleAfter){
   mpCleanupNet();
   mp.active=false;mp.oppPresent=false;mp.role=null;mp.ready=false;mp.rematch=false;mp.oppRematch=false;
   mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.joinCode='';mp.retryCode='';mp.retryBroker=null;mp.msg='';mp.status='';mp.oppId='';
-  mp.session='';mp.oppLastHeard=0;mp.joinBroker=null;mp.brokerPinned=false;
+  mp.session='';mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.joinBroker=null;mp.brokerPinned=false;
   setTimeout(function(){mp.leaving=false;},300);
   if(toTitleAfter)toTitle();
 }
 function mpFail(msg,retryCode){
   var rb=mp.brokerPinned?mp.brokerIdx:mp.joinBroker;
   mpCleanupNet();mp.active=false;mp.oppPresent=false;mp.role=null;mp.ready=false;mp.oppId='';
-  mp.session='';mp.oppLastHeard=0;mp.brokerPinned=false;
+  mp.session='';mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.brokerPinned=false;
   mp.msg=msg;mp.retryCode=retryCode||'';mp.retryBroker=retryCode?rb:null;
   if(retryCode)mp.joinCode=retryCode; /* codigo fica visivel no campo, nada de entrar escondido */
   mp.status='';state='mpmenu';
@@ -1359,7 +1368,7 @@ function mpCreateRoom(){
   mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.msg='';mp.retryCode='';
   mpApplyDrawnSettings(Math.floor(Math.random()*2147483647)); /* sorteio da partida */
   mp.code=mpCodeGen();mp.brokerIdx=0;mp.brokerTried=0;mp.brokerPinned=false;mp.joinBroker=null;
-  mp.session='s'+Math.random().toString(36).slice(2,10);mp.oppLastHeard=0;mp.lastHeard=0;
+  mp.session='s'+Math.random().toString(36).slice(2,10);mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.lastHeard=0;
   mp.status='CONECTANDO AO SERVICO...';state='mpwait';
   mpNetConnect(mp.netGen);
 }
@@ -1369,7 +1378,7 @@ function mpJoinRoom(code,broker){
   mpCleanupNet();mp.role='guest';mp.code=code;mp.joinCode=code;
   mp.ready=false;mp.oppReady=false;mp.oppPresent=false;mp.oppName='';mp.oppId='';
   mp.wins=0;mp.oppWins=0;mp.disconnectMsg='';mp.settingsDrawn=false;mp.msg='';mp.retryCode='';mp.retryBroker=null;
-  mp.session='';mp.oppLastHeard=0;mp.lastHeard=0;
+  mp.session='';mp.matchId='';mpResetRoundFlags();mp.oppLastHeard=0;mp.lastHeard=0;
   mp.joinBroker=(broker===null||broker===undefined)?null:broker;
   mp.brokerIdx=mp.joinBroker===null?0:mp.joinBroker;
   mp.brokerTried=0;mp.brokerPinned=false;
@@ -1381,6 +1390,7 @@ function mpJoinRoom(code,broker){
   },mp.joinBroker===null?18000:12000);
 }
 function mpMarkOppDead(oppScore){
+  if(state!=='play'&&state!=='mpdead')return; /* morte so vale dentro da rodada */
   if(typeof oppScore==='number')mp.oppScore=oppScore;
   if(!mp.oppDead){mp.oppDead=true;mp.oppDeadAt=Date.now();if(mp.oppVy<0)mp.oppVy=0;}
   mpCheckRoundEnd(); /* idempotente: qualquer sinal de morte fecha a rodada */
@@ -1391,6 +1401,17 @@ function mpOnData(d){
   /* mensagem de sessao antiga nao mexe na partida atual */
   if(mp.role==='host'&&mp.session&&d.sid&&d.sid!==mp.session&&d.t!=='hello')return;
   if(mp.role==='guest'&&mp.session&&d.sid&&d.sid!==mp.session&&(d.t==='pos'||d.t==='dead'||d.t==='ping'||d.t==='start'))return;
+  /* isolamento por partida: pos/dead/ping so da partida atual; revanche so da
+     partida que acabou; start so fora de partida e com id novo. Sinal de
+     morte atrasado da rodada anterior nunca mata ninguem na revanche. */
+  if(d.t==='pos'||d.t==='dead'){
+    if(!mp.matchId||d.mid!==mp.matchId)return;
+  }
+  if(d.t==='rematch'&&(state!=='mpresult'||!mp.matchId||d.mid!==mp.matchId))return;
+  if(d.t==='start'){
+    if(state!=='mpwait'&&state!=='mpresult')return;
+    if(!d.mid||d.mid===mp.matchId)return;
+  }
   if(d.t==='bye'){
     if(mp.oppId&&d.from&&d.from!==mp.oppId)return;
     mpOnDisconnect('O OUTRO JOGADOR SAIU DA SALA.');return;
@@ -1421,17 +1442,17 @@ function mpOnData(d){
     mp.oppBirdSetting=(d.birdSetting==='especial')?0:d.birdSetting;
     mp.oppReady=!!d.ready;mp.oppPresent=true;mp.oppId=d.from||mp.oppId;
     mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
-    if(mp.role==='guest'&&d.seed!=null){mpApplyDrawnSettings(d.seed);}
+    if(mp.role==='guest'&&d.seed!=null&&state==='mpwait'){mpApplyDrawnSettings(d.seed);}
     if(mp.connectTimer){clearTimeout(mp.connectTimer);mp.connectTimer=null;}
     if(mp.searchTimer){clearTimeout(mp.searchTimer);mp.searchTimer=null;}
     if(state==='mpwait'){mp.msg='';mp.status='CONECTADO COM '+mp.oppName;}
     if(mp.role==='guest')mpSendHello();
-    if(d.dead)mpMarkOppDead(d.score);
-    return;
+    return; /* lobby e presenca, nunca sinal de morte */
   }
   mp.oppLastHeard=Date.now();mp.lastHeard=Date.now();
   if(d.t==='ping'){
     if(d.id)mpSend({t:'pong',id:d.id,ts:d.ts,rts:Date.now()});
+    if(!mp.matchId||d.mid!==mp.matchId)return; /* ping velho: so relogio, nunca morte */
     if(d.dead)mpMarkOppDead(d.score);else if(typeof d.score==='number'&&(state==='play'||state==='mpdead'))mp.oppScore=d.score;
     return;
   }
@@ -1451,37 +1472,57 @@ function mpOnData(d){
     }
     return;
   }
-  if(d.t==='start'){if(d.sid)mp.session=d.sid;mpStartMatch(d.seed,d.settings);return;}
+  if(d.t==='start'){
+    if(d.sid)mp.session=d.sid;
+    var goLocal=Date.now()+3200;
+    if(typeof d.goAt==='number'){
+      goLocal=mp.clockInit?(d.goAt-mp.clockOffset):(Date.now()+3200-mp.oneWay);
+      goLocal=Math.max(Date.now()+2400,Math.min(Date.now()+3800,goLocal));
+    }
+    mpStartMatch(d.seed,d.settings,d.mid,goLocal);return;
+  }
   if(d.t==='pos'){
     mp.oppWing=d.wing||1;
     mp.oppColor=(d.color>=0&&d.color<=2)?d.color:0; /* fantasma sempre cor normal */
+    if(state==='mpcount'){ /* contagem: fantasma pairando; guarda o flap p/ o GO */
+      if(d.flap)mp.pendingPos=d;
+      return;
+    }
+    if(state!=='play'&&state!=='mpdead')return;
+    mp.oppStarted=true;
     mpGhostApply(d);
     if(d.dead)mpMarkOppDead(d.score);else mp.oppScore=d.score;
     return;
   }
   if(d.t==='dead'){mpMarkOppDead(d.score);return;}
-  if(d.t==='rematch'){mp.oppRematch=true;mpMaybeRematch();return;}
+  if(d.t==='rematch'){mp.oppRematch=true;mp.roundOver=true;mpMaybeRematch();return;}
 }
 function mpShareLink(){
-  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=4';
+  var url=location.origin+location.pathname+'?sala='+mp.code+'&b='+mp.brokerIdx+'&v=5';
   function done(){mp.msg='LINK COPIADO! MANDA PRO SEU AMIGO.';}
   if(navigator.share){navigator.share({title:'Flappy Bird Multiplayer',text:'Entra na minha sala: '+mp.code,url:url}).then(done).catch(function(){});}
   else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){mp.msg='CODIGO DA SALA: '+mp.code;});}
   else mp.msg='CODIGO DA SALA: '+mp.code;
 }
+function mpNewMatchId(){return 'm'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
 function mpHostStart(){
   if(mp.role!=='host'||!mp.oppPresent||!mp.oppReady)return;
-  mpSend({t:'start',seed:mp.seed,settings:mp.settings});
-  mpStartMatch(mp.seed,mp.settings);
+  var mid=mpNewMatchId(),goAt=Date.now()+3200;
+  mp.matchId=mid;
+  mpSend({t:'start',seed:mp.seed,settings:mp.settings,goAt:goAt});
+  mpStartMatch(mp.seed,mp.settings,mid,goAt);
 }
 function mpMaybeRematch(){
   if(mp.role==='host'&&mp.rematch&&mp.oppRematch){
     mpApplyDrawnSettings(Math.floor(Math.random()*2147483647)); /* revanche: sorteia de novo */
-    mpSend({t:'start',seed:mp.seed,settings:mp.settings});
-    mpStartMatch(mp.seed,mp.settings);
+    var mid=mpNewMatchId(),goAt=Date.now()+3200;
+    mp.matchId=mid;
+    mpSend({t:'start',seed:mp.seed,settings:mp.settings,goAt:goAt});
+    mpStartMatch(mp.seed,mp.settings,mid,goAt);
   }
 }
-function mpStartMatch(seed,matchSettings){
+function mpStartMatch(seed,matchSettings,mid,goAt){
+  if(mid)mp.matchId=mid;
   mpApplyDrawnSettings(seed); /* modo/cano/fundo sempre da semente: iguais p/ os dois */
   mp.rng=mulberry32(seed);mp.active=true;mp.disconnectMsg='';
   runMode=mp.settings.mode||'normal';
@@ -1491,8 +1532,8 @@ function mpStartMatch(seed,matchSettings){
   document.body.style.background='#ded895';
   mp.startScore=(runMode==='especial')?50:0;
   score=mp.startScore;mp.worldScore=mp.startScore;mp.oppScore=mp.startScore;
-  mp.localDead=false;mp.oppDead=false;mp.resultCounted=false;
-  mp.localDeadAt=0;mp.oppDeadAt=0;mp.oppLastHeard=Date.now();
+  mpResetRoundFlags();
+  mp.oppLastHeard=Date.now();
   if(mp.resultTimer){clearTimeout(mp.resultTimer);mp.resultTimer=null;}
   mp.rematch=false;mp.oppRematch=false;mp.ready=false;mp.oppReady=false;
   nextPipeIdx=0;lastKind='';forceKind=null;
@@ -1508,11 +1549,12 @@ function mpStartMatch(seed,matchSettings){
     p1=makePipe(393);p2=makePipe(550,p1.gap);p3=makePipe(707,p2.gap);
   }
   pipes=[p1,p2,p3];
+  mp.spawnY=bird.y;
   mp.oppY=bird.y;mp.oppTargetY=bird.y;mp.oppRot=0;mp.oppTargetRot=0;mp.oppVy=0;
-  mp.oppSimY=bird.y;mp.oppSimVy=0;mp.oppSimGrav=0.3;mp.oppSimRot=0;mp.oppSimRotV=0;
+  mp.oppSimY=bird.y;mp.oppSimVy=0;mp.oppSimGrav=0;mp.oppSimRot=0;mp.oppSimRotV=0;
   mp.oppErrY=0;mp.oppErrRot=0;mp.ghostInit=false;mp.posSeq=0;mp.oppSeq=-1;
-  paused=false;state='mpcount';mp.countEnd=Date.now()+3200;
-  sfx('swoosh');mpSendPos();
+  paused=false;state='mpcount';mp.countEnd=goAt||(Date.now()+3200);
+  sfx('swoosh');
 }
 function mpCheckRoundEnd(){
   if(!mp.active||mp.resultCounted)return;
@@ -1522,7 +1564,7 @@ function mpCheckRoundEnd(){
     if(mp.resultTimer)clearTimeout(mp.resultTimer);
     mp.resultTimer=setTimeout(function(){
       mp.resultTimer=null;
-      if(mp.active&&(state==='mpdead'||state==='play'))state='mpresult';
+      if(mp.active&&(state==='mpdead'||state==='play')){mp.roundOver=true;state='mpresult';}
     },700);
   }
 }
