@@ -359,9 +359,11 @@ function update(dt){
       groundX-=spd*dt;if(groundX<=-24)groundX+=24;
       for(var i=0;i<pipes.length;i++){
         var p=pipes[i],prevX=p.x;p.x-=spd*dt;
-        /* cada coluna de cano vale 1 ponto (escadinha de 3 = 3 pontos) */
+        /* recompensa: normal 1, escadinha 1/coluna (3 no grupo), inclinado 2,
+           plantinha 2; na fase das balinhas (50+/ESPECIAL) +1 de bonus por coluna */
         for(var ci=0;ci<p.cols.length;ci++){var col=p.cols[ci];
-          if(!col.scored&&prevX+col.dx+26>80&&p.x+col.dx+26<=80){col.scored=true;score++;sfx('point');}}
+          if(!col.scored&&prevX+col.dx+26>80&&p.x+col.dx+26<=80){col.scored=true;
+            score+=((p.kind==='tilt'||p.kind==='plant')?2:1)+(phaseScore()>=50?1:0);sfx('point');}}
         if(p.plant){
           p.plant.t+=dt/60*(1-0.25*easeK());p.plant.e=plantEmergence(p.plant);
           var ph=p.plant.t%2.9;
